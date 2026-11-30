@@ -40,13 +40,13 @@ public class AppointmentValidator {
 
     public void validateResponseDeadline(LocalDateTime responseDeadline, LocalDate firstCandidateDate) {
         if (!responseDeadline.isAfter(LocalDateTime.now(TimeZones.SEOUL))
-                || !responseDeadline.isBefore(firstCandidateDate.atStartOfDay())) {
+                || !responseDeadline.isBefore(endOfDay(firstCandidateDate))) {
             throw new BusinessException(ErrorCode.INVALID_RESPONSE_DEADLINE);
         }
     }
 
     public void validateCandidateDatesAfterDeadline(LocalDateTime responseDeadline, LocalDate firstCandidateDate) {
-        if (!responseDeadline.isBefore(firstCandidateDate.atStartOfDay())) {
+        if (!responseDeadline.isBefore(endOfDay(firstCandidateDate))) {
             throw new BusinessException(ErrorCode.CANDIDATE_DATE_BEFORE_RESPONSE_DEADLINE);
         }
     }
@@ -55,6 +55,11 @@ public class AppointmentValidator {
         if (count < 1 || count > MAX_CANDIDATE_LOCATIONS) {
             throw new BusinessException(ErrorCode.INVALID_CANDIDATE_LOCATION_COUNT);
         }
+    }
+
+    // 당일 약속도 만들 수 있도록 응답 기한은 첫 후보 날짜 당일까지 허용한다.
+    private LocalDateTime endOfDay(LocalDate date) {
+        return date.plusDays(1).atStartOfDay();
     }
 
     private boolean isConsecutive(List<LocalDate> sortedDates) {

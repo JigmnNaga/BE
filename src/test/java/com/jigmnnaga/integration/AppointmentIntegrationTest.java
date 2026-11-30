@@ -53,7 +53,7 @@ class AppointmentIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
-    @DisplayName("약속 생성 시 후보 장소 6개, 연속되지 않은 기간, 첫 후보일 이후 응답 기한은 거절된다")
+    @DisplayName("약속 생성 시 후보 장소 6개, 연속되지 않은 기간, 첫 후보일 다음 날 응답 기한은 거절되고 첫 후보일 당일 응답 기한은 허용된다")
     void createAppointmentValidation() throws Exception {
         Member host = createMember("태양");
         LocalDate date = daysLater(10);
@@ -65,8 +65,11 @@ class AppointmentIntegrationTest extends IntegrationTestSupport {
                 List.of("강남역"), date.minusDays(1)))
                 .andExpect(status().isBadRequest());
         perform(post("/api/v1/appointments"), host, createRequest("SINGLE", List.of(date),
-                List.of("강남역"), date))
+                List.of("강남역"), date.plusDays(1)))
                 .andExpect(status().isBadRequest());
+        perform(post("/api/v1/appointments"), host, createRequest("SINGLE", List.of(date),
+                List.of("강남역"), date))
+                .andExpect(status().isCreated());
         perform(post("/api/v1/appointments"), null, createRequest("SINGLE", List.of(date),
                 List.of("강남역"), date.minusDays(1)))
                 .andExpect(status().isUnauthorized());
@@ -116,7 +119,7 @@ class AppointmentIntegrationTest extends IntegrationTestSupport {
                 .andExpect(jsonPath("$.data.availabilities[0].date").value(date.plusDays(1).toString()));
 
         perform(put(appointmentPath(appointment) + "/candidate-dates"), host,
-                Map.of("dateSelectionType", "SINGLE", "candidateDates", List.of(date.minusDays(1).toString())))
+                Map.of("dateSelectionType", "SINGLE", "candidateDates", List.of(date.minusDays(2).toString())))
                 .andExpect(status().isBadRequest());
     }
 

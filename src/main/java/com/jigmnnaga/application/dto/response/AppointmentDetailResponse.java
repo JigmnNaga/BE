@@ -3,6 +3,7 @@ package com.jigmnnaga.application.dto.response;
 import com.fasterxml.jackson.annotation.JsonFormat;
 import com.jigmnnaga.domain.entity.AttendanceStatus;
 import com.jigmnnaga.domain.entity.DateSelectionType;
+import com.jigmnnaga.domain.entity.DepartureStatus;
 import com.jigmnnaga.domain.entity.ParticipantRole;
 import com.jigmnnaga.domain.entity.ProfileColor;
 import com.jigmnnaga.domain.entity.TravelMode;
@@ -31,6 +32,7 @@ public record AppointmentDetailResponse(
         AttendanceStatus myAttendanceStatus,
         boolean myNotificationEnabled,
         TravelMode myTravelMode,
+        DepartureStatus myDepartureStatus,
         int joinedCount,
         int scheduleSubmittedCount,
         List<MemberStatusResponse> members
@@ -65,7 +67,9 @@ public record AppointmentDetailResponse(
             ParticipantRole role,
             boolean scheduleSubmitted,
             AttendanceStatus attendanceStatus,
-            TravelMode travelMode
+            TravelMode travelMode,
+            DepartureStatus departureStatus,
+            LocalDateTime arrivedAt
     ) {
     }
 }

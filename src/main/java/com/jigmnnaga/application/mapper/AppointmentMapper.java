@@ -96,6 +96,8 @@ public class AppointmentMapper {
                         .scheduleSubmitted(participant.hasSubmittedSchedule())
                         .attendanceStatus(participant.getAttendanceStatus())
                         .travelMode(participant.getTravelMode())
+                        .departureStatus(participant.getDepartureStatus())
+                        .arrivedAt(participant.getArrivedAt())
                         .build())
                 .toList();
 
@@ -128,6 +130,7 @@ public class AppointmentMapper {
                 .myAttendanceStatus(me.getAttendanceStatus())
                 .myNotificationEnabled(me.isNotificationEnabled())
                 .myTravelMode(me.getTravelMode())
+                .myDepartureStatus(me.getDepartureStatus())
                 .joinedCount(participants.size())
                 .scheduleSubmittedCount(scheduleSubmittedCount)
                 .members(members)

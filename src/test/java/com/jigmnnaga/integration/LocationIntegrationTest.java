@@ -202,6 +202,29 @@ class LocationIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
+    @DisplayName("참여자가 출발하면 /departure 채널 구독자에게 출발 이벤트가 전달되고, 연결은 유지된다")
+    void departureIsBroadcastToSubscribers() throws Exception {
+        Member host = createMember("태양");
+        Member member = createMember("태희");
+        CreatedAppointment appointment = confirmedAppointment(host);
+        accept(appointment, member);
+
+        BlockingQueue<String> stompErrors = new LinkedBlockingQueue<>();
+        StompSession memberSession = connect(member, stompErrors);
+        BlockingQueue<Map<?, ?>> departureQueue = subscribe(memberSession,
+                "/sub/appointments/" + appointment.id() + "/departure");
+
+        depart(appointment, host);
+
+        Map<?, ?> received = departureQueue.poll(3, TimeUnit.SECONDS);
+        assertThat(received).isNotNull();
+        assertThat(((Number) received.get("memberId")).longValue()).isEqualTo(host.getId());
+        assertThat(received.get("departedAt")).isNotNull();
+        assertThat(stompErrors).isEmpty();
+        assertThat(memberSession.isConnected()).isTrue();
+    }
+
+    @Test
     @DisplayName("위치 송신자도 자신의 채널을 구독하면 자신의 위치 메시지를 받는다")
     void senderAlsoReceivesOwnLocation() throws Exception {
         Member host = createMember("태양");

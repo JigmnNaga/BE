@@ -4,6 +4,7 @@ package com.jigmnnaga.application.usecase;
 import com.jigmnnaga.application.dto.request.DepartureLocationRegisterRequest;
 import com.jigmnnaga.application.dto.request.TransitRouteRequest;
 import com.jigmnnaga.application.dto.request.TravelModeSelectRequest;
+import com.jigmnnaga.application.dto.response.DepartureBroadcastResponse;
 import com.jigmnnaga.application.dto.response.DepartureLocationResponse;
 import com.jigmnnaga.application.dto.response.TransitRouteResponse;
 import com.jigmnnaga.application.dto.response.TravelOptionsResponse;
@@ -27,8 +28,11 @@ import java.util.List;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Slf4j
 @Component
@@ -38,6 +42,8 @@ public class TravelOptionUseCase {
     private static final String BUS_ROUTE_TYPE = "BUS";
     private static final String SUBWAY_ROUTE_TYPE = "SUBWAY";
     private static final String BUS_AND_SUBWAY_ROUTE_TYPE = "BUS_AND_SUBWAY";
+    private static final String DEPARTURE_TOPIC_PREFIX = "/sub/appointments/";
+    private static final String DEPARTURE_TOPIC_SUFFIX = "/departure";
 
     private final AppointmentParticipantGetService appointmentParticipantGetService;
     private final TransitRouteGetUseCase transitRouteGetUseCase;
@@ -45,6 +51,7 @@ public class TravelOptionUseCase {
     private final TravelOptionMapper travelOptionMapper;
     private final AppointmentEventPublisher appointmentEventPublisher;
     private final AppointmentEventFactory appointmentEventFactory;
+    private final SimpMessagingTemplate messagingTemplate;
 
     @Transactional(readOnly = true)
     public TravelOptionsResponse getTravelOptions(Long memberId, Long appointmentId, double latitude, double longitude) {
@@ -102,6 +109,17 @@ public class TravelOptionUseCase {
         List<Long> recipientIds = me.getAppointment().getAcceptedAttendingMemberIdsExcept(memberId);
         appointmentEventPublisher.publishNotification(
                 appointmentEventFactory.departed(me.getAppointment(), nickname, recipientIds));
+
+        // 지도·현황 화면을 보고 있는 참여자가 위치 전송을 기다리지 않고 바로 출발 상태를 반영하도록 커밋 후 브로드캐스트
+        LocalDateTime departedAt = LocalDateTime.now(TimeZones.SEOUL);
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                messagingTemplate.convertAndSend(
+                        DEPARTURE_TOPIC_PREFIX + appointmentId + DEPARTURE_TOPIC_SUFFIX,
+                        new DepartureBroadcastResponse(memberId, departedAt));
+            }
+        });
     }
 
     @Transactional

@@ -2,6 +2,9 @@ package com.jigmnnaga.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyDouble;
+import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -9,6 +12,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.jigmnnaga.application.dto.response.DepartureBroadcastResponse;
 import com.jigmnnaga.application.dto.response.kakao.KakaoCarRouteResponse;
 import com.jigmnnaga.application.dto.response.kakao.KakaoTransitRouteResponse;
 import com.jigmnnaga.domain.entity.Appointment;
@@ -32,7 +36,9 @@ import java.util.concurrent.ThreadLocalRandom;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.ResultActions;
 import tools.jackson.databind.JsonNode;
 
@@ -46,6 +52,9 @@ class TravelIntegrationTest extends IntegrationTestSupport {
 
     @Autowired
     private AppointmentParticipantRepository appointmentParticipantRepository;
+
+    @MockitoSpyBean
+    private SimpMessagingTemplate messagingTemplate;
 
     @Autowired
     private AppointmentRepository appointmentRepository;
@@ -297,6 +306,32 @@ class TravelIntegrationTest extends IntegrationTestSupport {
                         .getDepartureStatus()
         );
         assertThat(saved).isEqualTo(DepartureStatus.DEPARTED);
+    }
+
+    @Test
+    @DisplayName("출발하면 다른 참여자의 약속 상세 멤버 현황에 출발 상태가 보이고, 출발 이벤트가 브로드캐스트된다")
+    void departIsVisibleToOtherMembers() throws Exception {
+        Member host = createMember("선아");
+        Member member = createMember("주희");
+        CreatedAppointment appointment = confirmedAppointment(host);
+        accept(appointment, member);
+
+        perform(get(appointmentPath(appointment)), member)
+                .andExpect(jsonPath("$.data.members[0].departureStatus").value("BEFORE_DEPARTURE"))
+                .andExpect(jsonPath("$.data.myDepartureStatus").value("BEFORE_DEPARTURE"));
+
+        depart(appointment, host).andExpect(status().isOk());
+
+        perform(get(appointmentPath(appointment)), member)
+                .andExpect(jsonPath("$.data.members[0].memberId").value(host.getId()))
+                .andExpect(jsonPath("$.data.members[0].departureStatus").value("DEPARTED"))
+                .andExpect(jsonPath("$.data.members[1].departureStatus").value("BEFORE_DEPARTURE"))
+                .andExpect(jsonPath("$.data.myDepartureStatus").value("BEFORE_DEPARTURE"));
+        verify(messagingTemplate).convertAndSend(
+                eq("/sub/appointments/" + appointment.id() + "/departure"),
+                argThat((Object payload) -> payload instanceof DepartureBroadcastResponse response
+                        && response.memberId().equals(host.getId())
+                        && response.departedAt() != null));
     }
 
     @Test

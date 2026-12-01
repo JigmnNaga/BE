@@ -1,6 +1,7 @@
 
 package com.jigmnnaga.global.cache;
 
+import com.jigmnnaga.global.util.InviteCodeGenerator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -22,7 +23,7 @@ public class InviteCodeCache {
     public Optional<Long> get(String inviteCode) {
         try {
             String value = redisTemplate.opsForValue()
-                    .get(KEY_PREFIX + inviteCode);
+                    .get(key(inviteCode));
 
             return value == null
                     ? Optional.empty()
@@ -36,7 +37,7 @@ public class InviteCodeCache {
     public void put(String inviteCode, Long appointmentId) {
         try {
             redisTemplate.opsForValue().set(
-                    KEY_PREFIX + inviteCode,
+                    key(inviteCode),
                     appointmentId.toString(),
                     CACHE_TTL
             );
@@ -47,9 +48,14 @@ public class InviteCodeCache {
 
     public void evict(String inviteCode) {
         try {
-            redisTemplate.delete(KEY_PREFIX + inviteCode);
+            redisTemplate.delete(key(inviteCode));
         } catch (Exception e) {
             log.warn("초대 코드 캐시 삭제 실패: {}", e.getMessage());
         }
+    }
+
+    // 소문자가 섞인 기존 코드와 정규화된 입력 코드가 같은 캐시 키를 쓰도록 정규화한다.
+    private String key(String inviteCode) {
+        return KEY_PREFIX + InviteCodeGenerator.normalize(inviteCode);
     }
 }

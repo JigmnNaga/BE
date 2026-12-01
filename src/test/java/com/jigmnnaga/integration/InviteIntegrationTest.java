@@ -5,12 +5,55 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import static org.assertj.core.api.Assertions.assertThat;
+
 import com.jigmnnaga.domain.entity.Member;
 import com.jigmnnaga.support.IntegrationTestSupport;
+import java.util.UUID;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 class InviteIntegrationTest extends IntegrationTestSupport {
+
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Test
+    @DisplayName("새 초대 코드는 대문자·숫자로 발급되고, 소문자나 공백이 섞여 입력해도 조회·수락할 수 있다")
+    void inviteCodeInputIsNormalized() throws Exception {
+        Member host = createMember("태양");
+        Member member = createMember("하은");
+        CreatedAppointment appointment = createAppointment(host);
+        assertThat(appointment.inviteCode()).matches("[A-HJ-NP-Z2-9]{8}");
+
+        String typed = " " + appointment.inviteCode().substring(0, 4).toLowerCase()
+                + " " + appointment.inviteCode().substring(4).toLowerCase() + " ";
+        perform(get("/api/v1/invites/{code}", typed), member)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.hostNickname").value("태양"));
+        perform(post("/api/v1/invites/{code}/accept", typed), member)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.appointmentId").value(appointment.id()));
+    }
+
+    @Test
+    @DisplayName("소문자가 섞여 발급된 기존 초대 코드도 대문자로 입력하면 조회·수락할 수 있다")
+    void legacyMixedCaseInviteCode() throws Exception {
+        Member host = createMember("태양");
+        Member member = createMember("하은");
+        CreatedAppointment appointment = createAppointment(host);
+        String legacyCode = "Lg" + UUID.randomUUID().toString().replace("-", "").substring(0, 6).toUpperCase();
+        jdbcTemplate.update("UPDATE appointment SET invite_code = ? WHERE id = ?", legacyCode, appointment.id());
+
+        perform(get("/api/v1/invites/" + legacyCode), member).andExpect(status().isOk());
+        perform(get("/api/v1/invites/" + legacyCode.toUpperCase()), member)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.hostNickname").value("태양"));
+        perform(post("/api/v1/invites/" + legacyCode.toLowerCase() + "/accept"), member)
+                .andExpect(status().isOk());
+    }
 
     @Test
     @DisplayName("초대 정보 조회 시 방장, 응답 인원, 참여 인원, 내 응답 상태를 반환한다")

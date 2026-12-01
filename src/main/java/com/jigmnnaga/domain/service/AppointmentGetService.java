@@ -4,6 +4,7 @@ package com.jigmnnaga.domain.service;
 import com.jigmnnaga.domain.entity.Appointment;
 import com.jigmnnaga.domain.repository.AppointmentRepository;
 import com.jigmnnaga.global.cache.InviteCodeCache;
+import com.jigmnnaga.global.util.InviteCodeGenerator;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -22,7 +23,8 @@ public class AppointmentGetService {
         return appointmentRepository.existsByInviteCode(inviteCode);
     }
 
-    public Optional<Appointment> findByInviteCode(String inviteCode) {
+    public Optional<Appointment> findByInviteCode(String rawInviteCode) {
+        String inviteCode = InviteCodeGenerator.normalize(rawInviteCode);
 
         // 1. Redis에서 초대 코드에 해당하는 약속 ID 조회
         Optional<Long> cachedId = inviteCodeCache.get(inviteCode);
@@ -33,7 +35,7 @@ public class AppointmentGetService {
 
             // 2. 캐시된 약속 ID와 초대 코드가 일치하면 반환
             if (cachedAppointment.isPresent()
-                    && inviteCode.equals(cachedAppointment.get().getInviteCode())) {
+                    && inviteCode.equalsIgnoreCase(cachedAppointment.get().getInviteCode())) {
                 return cachedAppointment;
             }
 

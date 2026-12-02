@@ -1,5 +1,8 @@
 package com.jigmnnaga.integration;
 
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.everyItem;
+import static org.hamcrest.Matchers.is;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -27,6 +30,36 @@ class ParticipantIntegrationTest extends IntegrationTestSupport {
 
         accept(appointment, member);
         perform(get(appointmentPath(appointment)), member).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("참여 수락, 나가기, 내보내기 시 채팅방에 시스템 메시지가 남고, 들어온 사람에게는 입장 메시지가 안 읽음으로 쌓이지 않는다")
+    void joinLeaveKickSystemMessages() throws Exception {
+        Member host = createMember("태양");
+        Member member = createMember("태희");
+        Member kicked = createMember("채원");
+        CreatedAppointment appointment = createAppointment(host);
+        String messagesPath = appointmentPath(appointment) + "/messages";
+
+        accept(appointment, member);
+        perform(get("/api/v1/appointments/me").param("type", "UPCOMING"), member)
+                .andExpect(jsonPath("$.data[?(@.appointmentId == " + appointment.id() + ")].unreadMessageCount")
+                        .value(0));
+
+        accept(appointment, kicked);
+        perform(post(appointmentPath(appointment) + "/participants/" + kicked.getId() + "/kick"), host)
+                .andExpect(status().isOk());
+        perform(post(appointmentPath(appointment) + "/leave"), member).andExpect(status().isOk());
+
+        // 메시지는 오래된 순으로 내려온다.
+        perform(get(messagesPath), host)
+                .andExpect(jsonPath("$.data.messages[*].type").value(everyItem(is("SYSTEM"))))
+                .andExpect(jsonPath("$.data.messages[*].content").value(contains(
+                        "채팅방이 열렸어요",
+                        "태희님이 들어왔어요",
+                        "채원님이 들어왔어요",
+                        "방장이 채원님을 내보냈어요",
+                        "태희님이 나갔어요")));
     }
 
     @Test

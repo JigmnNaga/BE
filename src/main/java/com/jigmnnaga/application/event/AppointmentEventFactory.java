@@ -147,6 +147,18 @@ public class AppointmentEventFactory {
         return "약속이 변경됐어요" + SEPARATOR + confirmedSummary(appointment);
     }
 
+    public String joinedChatMessage(String nickname) {
+        return nickname + "님이 들어왔어요";
+    }
+
+    public String leftChatMessage(String nickname) {
+        return nickname + "님이 나갔어요";
+    }
+
+    public String kickedChatMessage(String nickname) {
+        return "방장이 " + nickname + "님을 내보냈어요";
+    }
+
     public String canceledChatMessage() {
         return "약속이 취소됐어요";
     }

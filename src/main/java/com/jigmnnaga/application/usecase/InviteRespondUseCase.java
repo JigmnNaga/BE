@@ -1,6 +1,8 @@
 package com.jigmnnaga.application.usecase;
 
 import com.jigmnnaga.application.dto.response.InviteAcceptResponse;
+import com.jigmnnaga.application.event.AppointmentEventFactory;
+import com.jigmnnaga.application.event.AppointmentEventPublisher;
 import com.jigmnnaga.application.exception.BusinessException;
 import com.jigmnnaga.application.exception.ErrorCode;
 import com.jigmnnaga.domain.entity.Appointment;
@@ -28,11 +30,16 @@ public class InviteRespondUseCase {
     private final AppointmentParticipantGetService appointmentParticipantGetService;
     private final AppointmentParticipantSaveService appointmentParticipantSaveService;
     private final ChatMessageGetService chatMessageGetService;
+    private final AppointmentEventPublisher appointmentEventPublisher;
+    private final AppointmentEventFactory appointmentEventFactory;
 
     @Transactional
     public InviteAcceptResponse acceptInvite(Long memberId, String inviteCode) {
         AppointmentParticipant participant = getRespondableParticipant(memberId, inviteCode);
         participant.accept();
+        // 입장 메시지를 먼저 남기고 읽음 위치를 맞춰, 들어온 사람에게는 자기 입장 메시지가 안 읽음으로 쌓이지 않게 한다.
+        appointmentEventPublisher.sendSystemMessage(participant.getAppointment(),
+                appointmentEventFactory.joinedChatMessage(participant.getMember().getNickname()));
         chatMessageGetService.findLatestMessageId(participant.getAppointment().getId())
                 .ifPresent(participant::readUpTo);
         appointmentParticipantSaveService.save(participant);

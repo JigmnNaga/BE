@@ -44,6 +44,8 @@ public class ParticipantManageUseCase {
         }
 
         appointment.removeParticipant(me);
+        appointmentEventPublisher.sendSystemMessage(appointment,
+                appointmentEventFactory.leftChatMessage(me.getMember().getNickname()));
     }
 
     @Transactional
@@ -51,6 +53,8 @@ public class ParticipantManageUseCase {
         Appointment appointment = getManageableAppointment(memberId, appointmentId);
         AppointmentParticipant target = getOtherAcceptedParticipant(appointment, memberId, targetMemberId);
         target.kick();
+        appointmentEventPublisher.sendSystemMessage(appointment,
+                appointmentEventFactory.kickedChatMessage(target.getMember().getNickname()));
         appointmentEventPublisher.publishNotification(appointmentEventFactory.kicked(appointment, targetMemberId));
     }
 

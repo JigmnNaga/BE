@@ -114,7 +114,11 @@ public class EtaCache {
      * 쓰로틀 키(TTL 30s)는 삭제하지 않으므로 최대 30초 뒤 자연 만료됩니다.</p>
      */
     public void evictResultsByAppointment(Long appointmentId) {
-        redisTemplate.delete(RESULT_KEY_PREFIX + appointmentId);
+        try {
+            redisTemplate.delete(RESULT_KEY_PREFIX + appointmentId);
+        } catch (Exception e) {
+            log.warn("ETA 결과 캐시 삭제 실패: appointmentId={}", appointmentId, e);
+        }
     }
 
     public String throttleKey(Long appointmentId, Long memberId) {

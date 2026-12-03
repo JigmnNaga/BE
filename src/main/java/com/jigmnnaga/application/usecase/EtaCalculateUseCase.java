@@ -60,7 +60,7 @@ public class EtaCalculateUseCase {
             // 2. ETA 계산: 이동수단 기반 경로 API 호출
             OptionalInt durationMinutes = calculateDurationMinutes(latitude, longitude, travelMode, appointment);
             if (durationMinutes.isEmpty()) {
-                log.debug("ETA 계산 불가 — 경로 조회 실패. memberId={}, appointmentId={}", memberId, appointmentId);
+                log.warn("ETA 계산 불가 — 경로 조회 실패. memberId={}, appointmentId={}", memberId, appointmentId);
                 return;
             }
 

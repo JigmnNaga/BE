@@ -31,6 +31,7 @@ public class KakaoMobilityApiClient {
     public Optional<KakaoCarRouteResponse.Route> getCarRoute(double startLongitude, double startLatitude,
                                                             double endLongitude, double endLatitude) {
         if (restApiKey == null || restApiKey.isBlank()) {
+            log.warn("카카오모빌리티 API 키가 설정되지 않아 자동차 경로를 조회할 수 없습니다.");
             return Optional.empty();
         }
 

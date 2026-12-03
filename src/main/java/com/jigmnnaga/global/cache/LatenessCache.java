@@ -97,7 +97,11 @@ public class LatenessCache {
      * 새 약속 시각 기준의 지각 예상 알림이 누락되지 않도록 보장합니다.</p>
      */
     public void evictByAppointment(Long appointmentId) {
-        redisTemplate.delete(RESULT_KEY_PREFIX + appointmentId);
+        try {
+            redisTemplate.delete(RESULT_KEY_PREFIX + appointmentId);
+        } catch (Exception e) {
+            log.warn("지각 예측 캐시 삭제 실패: appointmentId={}", appointmentId, e);
+        }
     }
 
     public record LatenessInfo(int expectedLatenessMinutes, boolean isExpectedLate, LocalDateTime calculatedAt) {

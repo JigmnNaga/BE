@@ -36,7 +36,7 @@ public class LocationCache {
             redisTemplate.opsForHash().put(key, field, objectMapper.writeValueAsString(entry));
             redisTemplate.expire(key, CACHE_TTL);
         } catch (Exception e) {
-            log.warn("위치 캐시 저장 실패: {}", e.getMessage());
+            log.warn("위치 캐시 저장 실패: appointmentId={}, memberId={}", appointmentId, memberId, e);
         }
     }
 
@@ -49,9 +49,14 @@ public class LocationCache {
                 return Optional.empty();
             }
             Map<?, ?> entry = objectMapper.readValue(rawValue.toString(), Map.class);
-            return Optional.of(LocalDateTime.parse((String) entry.get("updatedAt")));
+            String updatedAtStr = (String) entry.get("updatedAt");
+            if (updatedAtStr == null) {
+                log.warn("위치 캐시 조회 실패: updatedAt 필드 누락. appointmentId={}, memberId={}", appointmentId, memberId);
+                return Optional.empty();
+            }
+            return Optional.of(LocalDateTime.parse(updatedAtStr));
         } catch (Exception e) {
-            log.warn("위치 캐시 조회 실패: {}", e.getMessage());
+            log.warn("위치 캐시 조회 실패: appointmentId={}, memberId={}", appointmentId, memberId, e);
             return Optional.empty();
         }
     }
@@ -60,7 +65,7 @@ public class LocationCache {
         try {
             redisTemplate.opsForHash().delete(key(appointmentId), field(memberId));
         } catch (Exception e) {
-            log.warn("위치 캐시 삭제 실패: {}", e.getMessage());
+            log.warn("위치 캐시 삭제 실패: appointmentId={}, memberId={}", appointmentId, memberId, e);
         }
     }
 

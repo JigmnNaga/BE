@@ -36,6 +36,7 @@ public class KakaoTransitApiClient {
             double endLatitude
     ) {
         if (restApiKey == null || restApiKey.isBlank()) {
+            log.warn("카카오 대중교통 API 키가 설정되지 않아 대중교통 경로를 조회할 수 없습니다.");
             throw new BusinessException(ErrorCode.TRANSIT_ROUTE_UNAVAILABLE);
         }
 

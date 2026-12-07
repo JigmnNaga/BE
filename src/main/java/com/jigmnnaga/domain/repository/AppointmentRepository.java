@@ -30,6 +30,7 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long> 
     @Query("SELECT a FROM Appointment a " +
            "WHERE a.canceled = false " +
            "AND a.completedAt IS NULL " +
+           "AND a.confirmedAt IS NOT NULL " +
            "AND a.confirmedDate IS NOT NULL " +
            "AND a.confirmedTime IS NOT NULL " +
            "AND a.confirmedLocation IS NOT NULL " +

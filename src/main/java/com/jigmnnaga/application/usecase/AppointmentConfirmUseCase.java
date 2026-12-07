@@ -2,10 +2,12 @@ package com.jigmnnaga.application.usecase;
 
 import com.jigmnnaga.application.dto.request.ConfirmDateTimeRequest;
 import com.jigmnnaga.application.dto.request.ConfirmLocationRequest;
+import com.jigmnnaga.application.dto.response.AppointmentConfirmResponse;
 import com.jigmnnaga.application.exception.BusinessException;
 import com.jigmnnaga.application.exception.ErrorCode;
 import com.jigmnnaga.application.event.AppointmentEventFactory;
 import com.jigmnnaga.application.event.AppointmentEventPublisher;
+import com.jigmnnaga.application.mapper.AppointmentMapper;
 import com.jigmnnaga.application.validator.AppointmentAccessValidator;
 import com.jigmnnaga.domain.entity.Appointment;
 import com.jigmnnaga.domain.entity.AppointmentCandidateLocation;
@@ -31,6 +33,7 @@ public class AppointmentConfirmUseCase {
     private final AppointmentEventFactory appointmentEventFactory;
     private final EtaCache etaCache;
     private final LatenessCache latenessCache;
+    private final AppointmentMapper appointmentMapper;
 
     @Transactional
     public void confirmDateTime(Long memberId, Long appointmentId, ConfirmDateTimeRequest request) {
@@ -84,6 +87,38 @@ public class AppointmentConfirmUseCase {
         publishConfirmationEvents(memberId, appointment, before);
     }
 
+    /**
+     * 방장이 "약속 확정하기"를 눌러 최종 확정한다.
+     * 날짜·시간, 장소, 세부 장소가 모두 저장돼 있어야 하며, 이때만 확정 메시지와 알림을 보낸다.
+     */
+    @Transactional
+    public AppointmentConfirmResponse confirmAppointment(Long memberId, Long appointmentId) {
+        Appointment appointment = appointmentAccessValidator.getHostAppointment(memberId, appointmentId);
+        appointmentAccessValidator.validateNotCanceled(appointment);
+        if (appointment.getConfirmedAt() != null) {
+            throw new BusinessException(ErrorCode.ALREADY_CONFIRMED);
+        }
+        if (!appointment.hasAllConfirmationItems()) {
+            throw new BusinessException(ErrorCode.CONFIRMATION_INCOMPLETE);
+        }
+        LocalDateTime now = LocalDateTime.now(TimeZones.SEOUL);
+        if (!appointment.getConfirmedDateTime().isAfter(now)) {
+            throw new BusinessException(ErrorCode.CONFIRMED_TIME_PASSED);
+        }
+
+        appointment.finalizeConfirmation(now);
+
+        List<Long> recipientIds = appointment.getAcceptedMemberIdsExcept(memberId);
+        appointmentEventPublisher.sendSystemMessage(appointment,
+                appointmentEventFactory.confirmedChatMessage(appointment));
+        appointmentEventPublisher.publishNotification(appointmentEventFactory.confirmed(appointment, recipientIds));
+        appointmentEventPublisher.publishNotification(
+                appointmentEventFactory.attendanceRequested(appointment, recipientIds));
+        sendDepartureInputRequestIfNeeded(appointment);
+
+        return appointmentMapper.toConfirmResponse(appointment);
+    }
+
     private void publishConfirmationEvents(Long hostId, Appointment appointment, ConfirmationSnapshot before) {
         if (before.equals(ConfirmationSnapshot.of(appointment))) {
             return;
@@ -98,16 +133,12 @@ public class AppointmentConfirmUseCase {
             return;
         }
 
-        if (before.confirmed()) {
-            appointmentEventPublisher.sendSystemMessage(appointment,
-                    appointmentEventFactory.confirmedChangedChatMessage(appointment));
-            appointmentEventPublisher.publishNotification(
-                    appointmentEventFactory.confirmedChanged(appointment, recipientIds));
-        } else {
-            appointmentEventPublisher.sendSystemMessage(appointment,
-                    appointmentEventFactory.confirmedChatMessage(appointment));
-            appointmentEventPublisher.publishNotification(appointmentEventFactory.confirmed(appointment, recipientIds));
-        }
+        // 최종 확정(confirmAppointment) 전에는 isConfirmed()가 false라 위에서 반환되므로, 여기는 확정 이후의 변경만 온다.
+        // 세부 장소를 비웠다가 다시 정한 경우(before.confirmed() == false)도 확정 이후의 변경으로 본다.
+        appointmentEventPublisher.sendSystemMessage(appointment,
+                appointmentEventFactory.confirmedChangedChatMessage(appointment));
+        appointmentEventPublisher.publishNotification(
+                appointmentEventFactory.confirmedChanged(appointment, recipientIds));
         appointmentEventPublisher.publishNotification(
                 appointmentEventFactory.attendanceRequested(appointment, recipientIds));
 

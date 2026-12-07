@@ -24,6 +24,7 @@ public record AppointmentDetailResponse(
         LocalDateTime responseDeadline,
         String inviteUrl,
         boolean confirmed,
+        LocalDateTime confirmedAt,
         LocalDate confirmedDate,
         @JsonFormat(pattern = "HH:mm") LocalTime confirmedTime,
         CandidateLocationResponse confirmedLocation,

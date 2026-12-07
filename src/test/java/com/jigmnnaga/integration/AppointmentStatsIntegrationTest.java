@@ -31,6 +31,7 @@ class AppointmentStatsIntegrationTest extends IntegrationTestSupport {
                 "locationId", appointment.locationIds().getFirst(),
                 "detailPlace", Map.of("placeName", "강남역 카페거리", "latitude", 37.4979, "longitude", 127.0276)))
                 .andExpect(status().isOk());
+        finalizeConfirmation(appointment, host);
         perform(put(appointmentPath(appointment) + "/attendance/me"), host, Map.of("attendanceStatus", attendanceStatus))
                 .andExpect(status().isOk());
         return appointment;

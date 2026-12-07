@@ -137,6 +137,10 @@ public abstract class IntegrationTestSupport {
         perform(post("/api/v1/invites/" + appointment.inviteCode() + "/accept"), member);
     }
 
+    protected ResultActions finalizeConfirmation(CreatedAppointment appointment, Member host) throws Exception {
+        return perform(post(appointmentPath(appointment) + "/confirmation"), host);
+    }
+
     protected String appointmentPath(CreatedAppointment appointment) {
         return "/api/v1/appointments/" + appointment.id();
     }

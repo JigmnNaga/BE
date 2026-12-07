@@ -80,6 +80,7 @@ class ScheduledNotificationUseCaseTest extends IntegrationTestSupport {
             if (confirmedAt != null) {
                 appointment.confirmDateTime(confirmedAt.toLocalDate(), confirmedAt.toLocalTime());
                 appointment.confirmLocation(location, "스터디카페", null, null, null);
+            appointment.finalizeConfirmation(now.minusDays(1));
                 if (memberAttendance != null) {
                     appointment.findAcceptedParticipant(member.getId()).orElseThrow().respondAttendance(memberAttendance);
                 }
@@ -530,10 +531,12 @@ class ScheduledNotificationUseCaseTest extends IntegrationTestSupport {
             return appointment.getId();
         });
 
-        // confirmLocation 호출 → 최초 알림 트리거
+        // 세부 장소 저장만으로는 알림이 나가지 않고, 최종 확정 시 최초 알림이 트리거된다
         appointmentConfirmUseCase.confirmLocation(host.getId(), appointmentId,
                 new ConfirmLocationRequest(locationIdHolder[0],
                         new DetailPlaceRequest("스터디카페", "서울 강남구", 37.5, 127.0)));
+        assertThat(received(appointmentId, NotificationType.DEPARTURE_INPUT_REQUESTED)).isEmpty();
+        appointmentConfirmUseCase.confirmAppointment(host.getId(), appointmentId);
 
         assertThat(received(appointmentId, NotificationType.DEPARTURE_INPUT_REQUESTED)).containsExactly("참여자");
     }
@@ -572,11 +575,12 @@ class ScheduledNotificationUseCaseTest extends IntegrationTestSupport {
             return appointment.getId();
         });
 
-        // 첫 번째 확정 → 최초 알림 1회 발송
+        // 장소 저장 후 최종 확정 → 최초 알림 1회 발송
         appointmentConfirmUseCase.confirmLocation(host.getId(), appointmentId,
                 new ConfirmLocationRequest(locationIdHolder[0],
                         new DetailPlaceRequest("스터디카페A", "서울 강남구", 37.5, 127.0)));
-        // 두 번째 확정 (장소명 변경) → 최초 알림 중복 발송 안 됨
+        appointmentConfirmUseCase.confirmAppointment(host.getId(), appointmentId);
+        // 확정 후 장소명 변경 → 최초 알림 중복 발송 안 됨
         appointmentConfirmUseCase.confirmLocation(host.getId(), appointmentId,
                 new ConfirmLocationRequest(locationIdHolder[0],
                         new DetailPlaceRequest("스터디카페B", "서울 강남구", 37.5, 127.0)));
@@ -653,6 +657,7 @@ class ScheduledNotificationUseCaseTest extends IntegrationTestSupport {
             appointmentRepository.save(appointment);
             appointment.confirmDateTime(confirmedAt.toLocalDate(), confirmedAt.toLocalTime());
             appointment.confirmLocation(location, "스터디카페", null, null, null);
+            appointment.finalizeConfirmation(now.minusDays(1));
 
             AppointmentParticipant memberParticipant =
                     appointment.findAcceptedParticipant(member.getId()).orElseThrow();
@@ -808,6 +813,7 @@ class ScheduledNotificationUseCaseTest extends IntegrationTestSupport {
             appointmentRepository.save(appointment);
             appointment.confirmDateTime(confirmedAt.toLocalDate(), confirmedAt.toLocalTime());
             appointment.confirmLocation(location, "스터디카페", null, null, null);
+            appointment.finalizeConfirmation(now.minusDays(1));
             memberParticipant.respondAttendance(AttendanceStatus.ATTENDING);
             // 위치만 등록, 이동수단(travelMode, duration) 미입력
             memberParticipant.registerDepartureLocation("집",

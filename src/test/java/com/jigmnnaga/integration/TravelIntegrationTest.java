@@ -95,6 +95,7 @@ class TravelIntegrationTest extends IntegrationTestSupport {
         perform(put(appointmentPath(appointment) + "/confirmation/location"), host, Map.of(
                 "locationId", appointment.locationIds().getFirst(),
                 "detailPlace", Map.of("placeName", "강남역 카페거리", "latitude", 37.4979, "longitude", 127.0276)));
+        finalizeConfirmation(appointment, host);
         return appointment;
     }
 

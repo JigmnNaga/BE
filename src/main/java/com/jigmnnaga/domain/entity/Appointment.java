@@ -79,6 +79,9 @@ public class Appointment extends BaseEntity {
 
     private LocalDateTime completedAt;
 
+    // 방장이 최종 확정한 시각. 날짜·장소·세부 장소가 모두 저장돼 있어도 이 값이 없으면 확정 전이다.
+    private LocalDateTime confirmedAt;
+
     @OneToMany(mappedBy = "appointment", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<AppointmentCandidateDate> candidateDates = new ArrayList<>();
 
@@ -178,6 +181,14 @@ public class Appointment extends BaseEntity {
         this.preAppointmentNotifiedAt = notifiedAt;
     }
 
+    public boolean hasAllConfirmationItems() {
+        return confirmedDate != null && confirmedTime != null && confirmedLocation != null && detailPlaceName != null;
+    }
+
+    public void finalizeConfirmation(LocalDateTime confirmedAt) {
+        this.confirmedAt = confirmedAt;
+    }
+
     public void markCompleted(LocalDateTime completedAt) {
         this.completedAt = completedAt;
     }
@@ -258,7 +269,7 @@ public class Appointment extends BaseEntity {
     }
 
     public boolean isConfirmed() {
-        return confirmedDate != null && confirmedLocation != null && detailPlaceName != null;
+        return confirmedAt != null && hasAllConfirmationItems();
     }
 
     public boolean isUpcoming(LocalDateTime now) {

@@ -74,6 +74,7 @@ class NotificationIntegrationTest extends IntegrationTestSupport {
                 "locationId", appointment.locationIds().getFirst(),
                 "detailPlace", Map.of("placeName", "강남역 카페거리", "latitude", 37.4979, "longitude", 127.0276)))
                 .andExpect(status().isOk());
+        finalizeConfirmation(appointment, host).andExpect(status().isOk());
         perform(put(appointmentPath(appointment) + "/attendance/me"), noDeparture, Map.of("attendanceStatus", "ATTENDING"))
                 .andExpect(status().isOk());
         // ready는 ATTENDING 응답 전에 출발 위치와 이동 수단을 모두 입력해 초기 알림 대상에서 제외

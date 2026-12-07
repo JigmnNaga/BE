@@ -1,6 +1,7 @@
 package com.jigmnnaga.application.mapper;
 
 import com.jigmnnaga.application.dto.request.AppointmentCreateRequest;
+import com.jigmnnaga.application.dto.response.AppointmentConfirmResponse;
 import com.jigmnnaga.application.dto.response.AppointmentCreateResponse;
 import com.jigmnnaga.application.dto.response.AppointmentDetailResponse;
 import com.jigmnnaga.domain.entity.Appointment;
@@ -120,6 +121,7 @@ public class AppointmentMapper {
                 .responseDeadline(appointment.getResponseDeadline())
                 .inviteUrl(inviteUrl)
                 .confirmed(appointment.isConfirmed())
+                .confirmedAt(appointment.getConfirmedAt())
                 .confirmedDate(appointment.getConfirmedDate())
                 .confirmedTime(appointment.getConfirmedTime())
                 .confirmedLocation(appointment.getConfirmedLocation() == null
@@ -134,6 +136,17 @@ public class AppointmentMapper {
                 .joinedCount(participants.size())
                 .scheduleSubmittedCount(scheduleSubmittedCount)
                 .members(members)
+                .build();
+    }
+
+    public AppointmentConfirmResponse toConfirmResponse(Appointment appointment) {
+        return AppointmentConfirmResponse.builder()
+                .appointmentId(appointment.getId())
+                .confirmedAt(appointment.getConfirmedAt())
+                .confirmedDate(appointment.getConfirmedDate())
+                .confirmedTime(appointment.getConfirmedTime())
+                .confirmedLocation(toCandidateLocationResponse(appointment.getConfirmedLocation()))
+                .detailPlace(toDetailPlaceResponse(appointment))
                 .build();
     }
 

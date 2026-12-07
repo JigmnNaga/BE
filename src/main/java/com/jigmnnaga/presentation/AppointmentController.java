@@ -7,6 +7,7 @@ import com.jigmnnaga.application.dto.request.CandidateLocationsUpdateRequest;
 import com.jigmnnaga.application.dto.request.ConfirmDateTimeRequest;
 import com.jigmnnaga.application.dto.request.ConfirmLocationRequest;
 import com.jigmnnaga.application.dto.request.ResponseDeadlineUpdateRequest;
+import com.jigmnnaga.application.dto.response.AppointmentConfirmResponse;
 import com.jigmnnaga.application.dto.response.AppointmentCreateResponse;
 import com.jigmnnaga.application.dto.response.AppointmentDetailResponse;
 import com.jigmnnaga.application.usecase.AppointmentCancelUseCase;
@@ -69,7 +70,7 @@ public class AppointmentController {
         return CommonResponse.success(ResponseMessage.APPOINTMENT_DETAIL_GET_SUCCESS, response);
     }
 
-    @Operation(summary = "약속 날짜·시간 확정", description = "방장이 후보 날짜 중 하나와 시간을 약속 일정으로 확정합니다. 다시 호출하면 변경됩니다.")
+    @Operation(summary = "약속 날짜·시간 저장", description = "방장이 후보 날짜 중 하나와 시간을 약속 일정으로 저장합니다. 최종 확정 전에는 저장만 하고 알림을 보내지 않으며, 최종 확정 후에 바꾸면 변경 알림이 발송됩니다.")
     @PutMapping("/{appointmentId}/confirmation/date-time")
     public CommonResponse<Void> confirmDateTime(
             @Parameter(hidden = true) @LoginMember Long memberId,
@@ -80,7 +81,7 @@ public class AppointmentController {
         return CommonResponse.success(ResponseMessage.CONFIRM_DATE_TIME_SUCCESS);
     }
 
-    @Operation(summary = "약속 장소 확정", description = "방장이 후보 장소 중 하나를 확정하고 세부 위치(상호)를 함께 정합니다. 세부 위치를 나중에 정하면 detailPlace를 생략하며, 이 경우 세부 위치가 정해질 때까지 확정 전 상태입니다. 다시 호출하면 변경됩니다.")
+    @Operation(summary = "약속 장소 저장", description = "방장이 후보 장소 중 하나와 세부 위치(상호)를 저장합니다. 세부 위치를 나중에 정하면 detailPlace를 생략합니다. 최종 확정 전에는 저장만 하고 알림을 보내지 않으며, 최종 확정 후에 바꾸면 변경 알림이 발송됩니다. 최종 확정 후 세부 위치를 비우면 다시 정할 때까지 확정 전 상태가 됩니다.")
     @PutMapping("/{appointmentId}/confirmation/location")
     public CommonResponse<Void> confirmLocation(
             @Parameter(hidden = true) @LoginMember Long memberId,
@@ -89,6 +90,16 @@ public class AppointmentController {
     ) {
         appointmentConfirmUseCase.confirmLocation(memberId, appointmentId, request);
         return CommonResponse.success(ResponseMessage.CONFIRM_LOCATION_SUCCESS);
+    }
+
+    @Operation(summary = "약속 최종 확정", description = "방장이 \"약속 확정하기\"를 눌러 약속을 최종 확정합니다. 날짜·시간, 장소, 세부 장소가 모두 저장돼 있어야 하며, 이때 확정 채팅 메시지와 멤버 알림이 발송됩니다. 날짜·시간, 장소 저장 API는 최종 확정 전에는 저장만 하고 알림을 보내지 않습니다.")
+    @PostMapping("/{appointmentId}/confirmation")
+    public CommonResponse<AppointmentConfirmResponse> confirmAppointment(
+            @Parameter(hidden = true) @LoginMember Long memberId,
+            @PathVariable Long appointmentId
+    ) {
+        AppointmentConfirmResponse response = appointmentConfirmUseCase.confirmAppointment(memberId, appointmentId);
+        return CommonResponse.success(ResponseMessage.CONFIRM_APPOINTMENT_SUCCESS, response);
     }
 
     @Operation(summary = "약속 이름 변경", description = "방장이 약속 이름을 변경합니다.")

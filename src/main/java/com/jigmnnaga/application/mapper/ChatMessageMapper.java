@@ -20,7 +20,7 @@ import org.springframework.stereotype.Component;
 public class ChatMessageMapper {
 
     private static final int MAX_PUSH_BODY_LENGTH = 100;
-    private static final String CHAT_PUSH_TYPE = "CHAT_MESSAGE";
+    public static final String CHAT_PUSH_TYPE = "CHAT_MESSAGE";
 
     private final ProfileImageUrlResolver profileImageUrlResolver;
 

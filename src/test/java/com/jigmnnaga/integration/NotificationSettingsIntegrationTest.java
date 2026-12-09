@@ -16,6 +16,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.jigmnnaga.application.dto.request.ChatMessageSendRequest;
+import com.jigmnnaga.application.usecase.ChatMessageSendUseCase;
 import com.jigmnnaga.domain.entity.Member;
 import com.jigmnnaga.support.IntegrationTestSupport;
 import java.util.List;
@@ -23,11 +25,15 @@ import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.annotation.Autowired;
 
 @SuppressWarnings("unchecked")
 class NotificationSettingsIntegrationTest extends IntegrationTestSupport {
 
     private static final String SETTINGS_URL = "/api/v1/members/me/notification-settings";
+
+    @Autowired
+    private ChatMessageSendUseCase chatMessageSendUseCase;
 
     // ───────────────────────────── 조회 ─────────────────────────────
 
@@ -221,6 +227,45 @@ class NotificationSettingsIntegrationTest extends IntegrationTestSupport {
         ArgumentCaptor<List<String>> tokens = ArgumentCaptor.forClass(List.class);
         verify(fcmClient, timeout(3000)).send(tokens.capture(), anyString(), anyString(), anyMap(), anyBoolean());
         assertThat(tokens.getValue()).containsExactly(activeToken);
+    }
+
+    @Test
+    @DisplayName("전체 알림 OFF 회원은 채팅 FCM 푸시에서 제외되고, 나머지 참여자에게는 발송된다")
+    void allNotificationsOff_blocksChatPush() throws Exception {
+        when(fcmClient.isEnabled()).thenReturn(true);
+        when(fcmClient.send(anyList(), anyString(), anyString(), anyMap(), anyBoolean())).thenReturn(List.of());
+
+        Member host = createMember("방장");
+        Member allOff = createMember("전체OFF");
+        Member reminderOff = createMember("약속알림OFF");
+        String hostToken = "token-chat-host-" + host.getId();
+        String allOffToken = "token-chat-alloff-" + allOff.getId();
+        String reminderOffToken = "token-chat-remoff-" + reminderOff.getId();
+
+        perform(put("/api/v1/devices/token"), host, Map.of("token", hostToken, "platform", "ANDROID"));
+        perform(put("/api/v1/devices/token"), allOff, Map.of("token", allOffToken, "platform", "ANDROID"));
+        perform(put("/api/v1/devices/token"), reminderOff, Map.of("token", reminderOffToken, "platform", "IOS"));
+
+        perform(put(SETTINGS_URL), allOff, allOffSettings());
+        // 약속 알림만 끈 회원은 채팅 푸시를 계속 받는다
+        perform(put(SETTINGS_URL), reminderOff, Map.of(
+                "allNotificationsEnabled", true,
+                "appointmentReminderEnabled", false,
+                "departureTimeEnabled", true,
+                "friendArrivalEnabled", true,
+                "marketingEnabled", false));
+
+        CreatedAppointment appointment = createAppointment(host);
+        accept(appointment, allOff);
+        accept(appointment, reminderOff);
+
+        chatMessageSendUseCase.sendMessage(host.getId(), appointment.id(), new ChatMessageSendRequest("안녕"));
+
+        ArgumentCaptor<List<String>> tokens = ArgumentCaptor.forClass(List.class);
+        ArgumentCaptor<Map<String, String>> data = ArgumentCaptor.forClass(Map.class);
+        verify(fcmClient, timeout(3000)).send(tokens.capture(), anyString(), anyString(), data.capture(), anyBoolean());
+        assertThat(tokens.getValue()).containsExactly(reminderOffToken);
+        assertThat(data.getValue()).containsEntry("type", "CHAT_MESSAGE");
     }
 
     // ─────────────────────── 헬퍼 ───────────────────────

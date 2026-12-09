@@ -1,6 +1,7 @@
 package com.jigmnnaga.application.usecase;
 
 import com.jigmnnaga.application.event.PushEvent;
+import com.jigmnnaga.application.mapper.ChatMessageMapper;
 import com.jigmnnaga.domain.entity.Member;
 import com.jigmnnaga.domain.entity.NotificationType;
 import com.jigmnnaga.domain.service.AppointmentParticipantGetService;
@@ -70,25 +71,31 @@ public class PushSendUseCase {
     }
 
     private List<Long> filterByNotificationSettings(List<Long> recipientIds, PushEvent event) {
-        NotificationType type = resolveNotificationType(event);
-        if (type == null) {
+        String typeName = event.data() != null ? event.data().get("type") : null;
+        if (typeName == null) {
             return recipientIds;
         }
+        boolean isChat = ChatMessageMapper.CHAT_PUSH_TYPE.equals(typeName);
+        NotificationType type = isChat ? null : resolveNotificationType(typeName);
+        if (!isChat && type == null) {
+            return recipientIds;
+        }
+
         Map<Long, Member> memberMap = memberGetService.findAllByIds(recipientIds).stream()
                 .collect(Collectors.toMap(Member::getId, m -> m));
         return recipientIds.stream()
                 .filter(id -> {
                     Member member = memberMap.get(id);
-                    return member == null || member.isPushAllowedFor(type);
+                    if (member == null) {
+                        return true;
+                    }
+                    // 채팅 푸시는 별도 세부 설정이 없어 전체 알림 설정만 따른다
+                    return isChat ? member.isAllNotificationsEnabled() : member.isPushAllowedFor(type);
                 })
                 .toList();
     }
 
-    private NotificationType resolveNotificationType(PushEvent event) {
-        String typeName = event.data() != null ? event.data().get("type") : null;
-        if (typeName == null) {
-            return null;
-        }
+    private NotificationType resolveNotificationType(String typeName) {
         try {
             return NotificationType.valueOf(typeName);
         } catch (IllegalArgumentException e) {

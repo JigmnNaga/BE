@@ -98,4 +98,35 @@ class AppointmentStatsIntegrationTest extends IntegrationTestSupport {
                 .andExpect(jsonPath("$.data.lateCount").value(1))
                 .andExpect(jsonPath("$.data.onTimeRate").value(66.67));
     }
+
+    @Test
+    @DisplayName("참석 응답 없이(또는 불참으로 응답한 뒤) 출발하면 참석으로 바뀌어 통계에 집계된다")
+    void departingWithoutAttendanceResponseCountsAsAttended() throws Exception {
+        Member member = createMember("김지금");
+
+        CreatedAppointment noResponse = createAppointment(member);
+        perform(put(appointmentPath(noResponse) + "/confirmation/date-time"), member,
+                Map.of("date", daysLater(10).toString(), "time", "15:00")).andExpect(status().isOk());
+        perform(put(appointmentPath(noResponse) + "/confirmation/location"), member, Map.of(
+                "locationId", noResponse.locationIds().getFirst(),
+                "detailPlace", Map.of("placeName", "강남역 카페거리", "latitude", 37.4979, "longitude", 127.0276)))
+                .andExpect(status().isOk());
+        finalizeConfirmation(noResponse, member);
+        perform(get(appointmentPath(noResponse)), member)
+                .andExpect(jsonPath("$.data.myAttendanceStatus").value("PENDING"));
+
+        perform(post(appointmentPath(noResponse) + "/travel/departure"), member).andExpect(status().isOk());
+        perform(get(appointmentPath(noResponse)), member)
+                .andExpect(jsonPath("$.data.myAttendanceStatus").value("ATTENDING"));
+        arriveAt(noResponse, member, moveToPast(noResponse).minusMinutes(3));
+
+        CreatedAppointment notAttending = confirmedAppointment(member, "NOT_ATTENDING");
+        perform(post(appointmentPath(notAttending) + "/travel/departure"), member).andExpect(status().isOk());
+        arriveAt(notAttending, member, moveToPast(notAttending).plusMinutes(5));
+
+        perform(get(STATS_PATH), member)
+                .andExpect(jsonPath("$.data.totalCount").value(2))
+                .andExpect(jsonPath("$.data.onTimeCount").value(1))
+                .andExpect(jsonPath("$.data.lateCount").value(1));
+    }
 }

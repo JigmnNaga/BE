@@ -207,6 +207,8 @@ public class AppointmentParticipant extends BaseEntity {
         }
         this.departureStatus = DepartureStatus.DEPARTED;
         this.departedAt = departedAt;
+        // 참석 응답을 하지 않았거나 바꾸지 않은 채 출발해도 실제로 약속에 나오는 것이므로 참석으로 본다.
+        this.attendanceStatus = AttendanceStatus.ATTENDING;
     }
 
     public void arrive(LocalDateTime arrivedAt) {

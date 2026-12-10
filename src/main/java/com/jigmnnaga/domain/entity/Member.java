@@ -135,6 +135,11 @@ public class Member extends BaseEntity {
         this.profileImageUrl = null;
     }
 
+    /** 마이페이지 위치 공유 설정상 약속 참여자에게 위치를 공유할 수 있는지 */
+    public boolean allowsLocationSharing() {
+        return locationSharingEnabled && locationSharingScope != LocationSharingScope.NONE;
+    }
+
     public void updateLocationSharingSetting(boolean enabled, LocationSharingScope scope, int startMinutes) {
         this.locationSharingEnabled = enabled;
         this.locationSharingScope = scope;

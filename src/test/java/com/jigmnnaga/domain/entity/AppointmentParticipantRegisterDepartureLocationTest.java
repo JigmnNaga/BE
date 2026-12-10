@@ -142,7 +142,7 @@ class AppointmentParticipantRegisterDepartureLocationTest {
     @DisplayName("DEPARTED 상태에서 출발 위치 변경을 시도하면 DEPARTURE_LOCATION_LOCKED 예외가 발생한다")
     void whenDeparted_throwsDepartureLocationLocked() {
         AppointmentParticipant participant = participant();
-        participant.depart();
+        participant.depart(LocalDateTime.now());
 
         assertThatThrownBy(() -> participant.registerDepartureLocation("서울시청", LAT_OTHER, LON_OTHER))
                 .isInstanceOf(BusinessException.class)
@@ -154,7 +154,7 @@ class AppointmentParticipantRegisterDepartureLocationTest {
     @DisplayName("ARRIVED 상태에서 출발 위치 변경을 시도하면 DEPARTURE_LOCATION_LOCKED 예외가 발생한다")
     void whenArrived_throwsDepartureLocationLocked() {
         AppointmentParticipant participant = participant();
-        participant.depart();
+        participant.depart(LocalDateTime.now());
         participant.arrive(LocalDateTime.now());
 
         assertThatThrownBy(() -> participant.registerDepartureLocation("서울시청", LAT_OTHER, LON_OTHER))

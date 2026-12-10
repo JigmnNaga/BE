@@ -34,6 +34,9 @@ public record AppointmentDetailResponse(
         boolean myNotificationEnabled,
         TravelMode myTravelMode,
         DepartureStatus myDepartureStatus,
+        Integer myTravelDurationMinutes,
+        LocalDateTime myDepartedAt,
+        DepartureLocationResponse myDepartureLocation,
         int joinedCount,
         int scheduleSubmittedCount,
         List<MemberStatusResponse> members
@@ -70,6 +73,7 @@ public record AppointmentDetailResponse(
             AttendanceStatus attendanceStatus,
             TravelMode travelMode,
             DepartureStatus departureStatus,
+            LocalDateTime departedAt,
             LocalDateTime arrivedAt
     ) {
     }

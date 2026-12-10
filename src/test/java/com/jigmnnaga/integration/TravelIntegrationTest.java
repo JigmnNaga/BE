@@ -1,5 +1,6 @@
 package com.jigmnnaga.integration;
 
+import static org.hamcrest.Matchers.closeTo;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -336,6 +337,47 @@ class TravelIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
+    @DisplayName("출발 후 약속 상세로 이동 중 화면을 복원할 수 있도록 내 출발 시각·이동 시간·출발 위치를 내려준다")
+    void detailRestoresMyTravelAfterDeparture() throws Exception {
+        Member host = createMember("선아");
+        Member member = createMember("주희");
+        CreatedAppointment appointment = confirmedAppointment(host);
+        accept(appointment, member);
+
+        perform(get(appointmentPath(appointment)), member)
+                .andExpect(jsonPath("$.data.myDepartedAt").isEmpty())
+                .andExpect(jsonPath("$.data.myTravelDurationMinutes").isEmpty())
+                .andExpect(jsonPath("$.data.myDepartureLocation").isEmpty());
+
+        perform(put(appointmentPath(appointment) + "/travel/departure-location"), member,
+                Map.of("name", "우리집", "latitude", latitude, "longitude", longitude)).andExpect(status().isOk());
+        perform(put(appointmentPath(appointment) + "/travel/mode"), member,
+                Map.of("mode", "BUS", "durationMinutes", 25)).andExpect(status().isOk());
+        depart(appointment, member).andExpect(status().isOk());
+
+        perform(get(appointmentPath(appointment)), member)
+                .andExpect(jsonPath("$.data.myDepartureStatus").value("DEPARTED"))
+                .andExpect(jsonPath("$.data.myDepartedAt").isNotEmpty())
+                .andExpect(jsonPath("$.data.myTravelMode").value("BUS"))
+                .andExpect(jsonPath("$.data.myTravelDurationMinutes").value(25))
+                .andExpect(jsonPath("$.data.myDepartureLocation.name").value("우리집"))
+                .andExpect(jsonPath("$.data.myDepartureLocation.latitude").value(closeTo(latitude, 1e-6)))
+                .andExpect(jsonPath("$.data.myDepartureLocation.longitude").value(closeTo(longitude, 1e-6)));
+
+        // 다른 참여자에게도 멤버 현황의 출발 시각이 보이고, 출발하지 않은 멤버는 null이다
+        perform(get(appointmentPath(appointment)), host)
+                .andExpect(jsonPath("$.data.myDepartedAt").isEmpty())
+                .andExpect(jsonPath("$.data.members[0].departedAt").isEmpty())
+                .andExpect(jsonPath("$.data.members[1].memberId").value(member.getId()))
+                .andExpect(jsonPath("$.data.members[1].departedAt").isNotEmpty());
+
+        // 출발 후에도 등록된 출발 위치 기준 예상 이동시간 조회는 그대로 동작한다
+        givenTransitRoutes();
+        givenTaxiRoute(900);
+        perform(get(appointmentPath(appointment) + "/travel/estimated-time"), member).andExpect(status().isOk());
+    }
+
+    @Test
     @DisplayName("이미 출발한 참여자가 출발하기를 다시 요청하면 409를 반환한다")
     void departDuplicate() throws Exception {
         Member host = createMember("태양");
@@ -354,7 +396,7 @@ class TravelIntegrationTest extends IntegrationTestSupport {
                 appointmentParticipantRepository
                         .findByAppointmentIdAndMemberId(appointment.id(), host.getId())
                         .ifPresent(p -> {
-                            p.depart();
+                            p.depart(LocalDateTime.now());
                             p.arrive(LocalDateTime.now());
                         })
         );
@@ -548,7 +590,7 @@ class TravelIntegrationTest extends IntegrationTestSupport {
                 appointmentParticipantRepository
                         .findByAppointmentIdAndMemberId(appointment.id(), host.getId())
                         .ifPresent(p -> {
-                            p.depart();
+                            p.depart(LocalDateTime.now());
                             p.arrive(LocalDateTime.now());
                         })
         );

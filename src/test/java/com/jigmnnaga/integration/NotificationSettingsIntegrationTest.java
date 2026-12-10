@@ -20,14 +20,20 @@ import com.jigmnnaga.application.dto.request.ChatMessageSendRequest;
 import com.jigmnnaga.application.usecase.ChatMessageSendUseCase;
 import com.jigmnnaga.domain.entity.Member;
 import com.jigmnnaga.support.IntegrationTestSupport;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.awaitility.Awaitility;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 
 @SuppressWarnings("unchecked")
+@ExtendWith(OutputCaptureExtension.class)
 class NotificationSettingsIntegrationTest extends IntegrationTestSupport {
 
     private static final String SETTINGS_URL = "/api/v1/members/me/notification-settings";
@@ -266,6 +272,23 @@ class NotificationSettingsIntegrationTest extends IntegrationTestSupport {
         verify(fcmClient, timeout(3000)).send(tokens.capture(), anyString(), anyString(), data.capture(), anyBoolean());
         assertThat(tokens.getValue()).containsExactly(reminderOffToken);
         assertThat(data.getValue()).containsEntry("type", "CHAT_MESSAGE");
+    }
+
+    @Test
+    @DisplayName("기기 토큰이 없으면 FCM을 호출하지 않고 생략 사유를 로그로 남긴다")
+    void noDeviceToken_skipsPushWithLog(CapturedOutput output) throws Exception {
+        when(fcmClient.isEnabled()).thenReturn(true);
+
+        Member host = createMember("방장");
+        Member member = createMember("토큰없음");
+        CreatedAppointment appointment = createAppointment(host);
+        accept(appointment, member);
+
+        chatMessageSendUseCase.sendMessage(host.getId(), appointment.id(), new ChatMessageSendRequest("안녕"));
+
+        Awaitility.await().atMost(Duration.ofSeconds(3)).untilAsserted(() -> assertThat(output.getOut())
+                .contains("FCM 푸시 생략 - 등록된 기기 토큰 없음 type=CHAT_MESSAGE appointmentId=" + appointment.id()));
+        verify(fcmClient, never()).send(anyList(), anyString(), anyString(), anyMap(), anyBoolean());
     }
 
     // ─────────────────────── 헬퍼 ───────────────────────

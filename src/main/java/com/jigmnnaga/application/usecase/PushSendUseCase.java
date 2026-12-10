@@ -41,22 +41,36 @@ public class PushSendUseCase {
             return;
         }
 
+        String type = pushType(event);
         List<Long> recipientIds = excludeMutedMembers(event);
         if (recipientIds.isEmpty()) {
+            log.info("FCM 푸시 생략 - 대상 전원 약속방 알림 꺼짐 type={} appointmentId={} recipients={}",
+                    type, event.appointmentId(), event.recipientIds().size());
             return;
         }
 
         recipientIds = filterByNotificationSettings(recipientIds, event);
         if (recipientIds.isEmpty()) {
+            log.info("FCM 푸시 생략 - 대상 전원 알림 설정 꺼짐 type={} appointmentId={} recipients={}",
+                    type, event.appointmentId(), event.recipientIds().size());
             return;
         }
 
         List<String> tokens = deviceTokenGetService.findAllTokensByMemberIds(recipientIds);
+        if (tokens.isEmpty()) {
+            log.info("FCM 푸시 생략 - 등록된 기기 토큰 없음 type={} appointmentId={} recipients={}",
+                    type, event.appointmentId(), recipientIds.size());
+            return;
+        }
         List<String> invalidTokens = fcmClient.send(tokens, event.title(), event.body(), event.data(), false);
         if (!invalidTokens.isEmpty()) {
             deviceTokenDeleteService.deleteAllByTokens(invalidTokens);
             log.info("만료되거나 잘못된 기기 토큰 삭제 count={}", invalidTokens.size());
         }
+    }
+
+    private String pushType(PushEvent event) {
+        return event.data() != null ? event.data().get("type") : null;
     }
 
     private List<Long> excludeMutedMembers(PushEvent event) {
@@ -71,7 +85,7 @@ public class PushSendUseCase {
     }
 
     private List<Long> filterByNotificationSettings(List<Long> recipientIds, PushEvent event) {
-        String typeName = event.data() != null ? event.data().get("type") : null;
+        String typeName = pushType(event);
         if (typeName == null) {
             return recipientIds;
         }

@@ -71,6 +71,8 @@ public class FcmClient {
         List<String> invalidTokens = new ArrayList<>();
         try {
             BatchResponse response = firebaseMessaging.sendEachForMulticast(message, dryRun);
+            log.info("FCM 푸시 발송 type={} tokens={} success={} failure={} dryRun={}",
+                    data.get("type"), tokens.size(), response.getSuccessCount(), response.getFailureCount(), dryRun);
             List<SendResponse> responses = response.getResponses();
             for (int i = 0; i < responses.size(); i++) {
                 FirebaseMessagingException exception = responses.get(i).getException();

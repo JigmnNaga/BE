@@ -10,6 +10,7 @@ public record LocationSharingEndedResponse(
 
     public enum Reason {
         ARRIVED,
-        USER_REQUEST
+        USER_REQUEST,
+        SETTING_DISABLED
     }
 }

@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -21,12 +22,14 @@ import com.jigmnnaga.domain.repository.AppointmentRepository;
 import com.jigmnnaga.global.cache.ArrivalProximityCache;
 import com.jigmnnaga.global.cache.EtaCache;
 import com.jigmnnaga.global.cache.LatenessCache;
+import com.jigmnnaga.global.cache.LocationCache;
 import com.jigmnnaga.global.client.kakao.KakaoMobilityApiClient;
 import com.jigmnnaga.global.client.kakao.KakaoTransitApiClient;
 import com.jigmnnaga.global.util.TimeZones;
 import com.jigmnnaga.support.IntegrationTestSupport;
 import org.mockito.Mockito;
 import java.lang.reflect.Type;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -36,6 +39,7 @@ import java.util.Optional;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -70,6 +74,9 @@ class LocationIntegrationTest extends IntegrationTestSupport {
 
     @Autowired
     private LatenessCache latenessCache;
+
+    @Autowired
+    private LocationCache locationCache;
 
     @Autowired
     private ArrivalProximityCache arrivalProximityCache;
@@ -989,5 +996,119 @@ class LocationIntegrationTest extends IntegrationTestSupport {
 
         perform(patch(appointmentPath(appointment) + "/location-sharing"), outsider, Map.of("enabled", false))
                 .andExpect(status().isForbidden());
+    }
+
+    // ── 지도 진입용 위치·ETA 조회 ─────────────────────────────────────────────
+
+    @Test
+    @DisplayName("지도 진입 시 출발해 위치를 보낸 참여자의 최신 위치와 ETA를 REST로 조회하고, 출발 전 참여자는 빠진다")
+    void locationSnapshotReturnsLatestLocationAndEta() throws Exception {
+        Member host = createMember("태양");
+        Member member = createMember("태희");
+        Member outsider = createMember("외부인");
+        CreatedAppointment appointment = confirmedAppointment(host);
+        accept(appointment, member);
+        depart(appointment, host);
+        when(kakaoMobilityApiClient.getCarRoute(anyDouble(), anyDouble(), anyDouble(), anyDouble()))
+                .thenReturn(Optional.of(taxiRoute(900)));
+        String path = appointmentPath(appointment) + "/locations";
+
+        perform(get(path), member).andExpect(status().isOk()).andExpect(jsonPath("$.data.members").isEmpty());
+
+        StompSession hostSession = connect(host, new LinkedBlockingQueue<>());
+        hostSession.send("/pub/appointments/" + appointment.id() + "/location",
+                Map.of("latitude", 37.4979, "longitude", 127.0276));
+        Awaitility.await().atMost(Duration.ofSeconds(3))
+                .until(() -> etaCache.getLastCalculatedAt(appointment.id(), host.getId()).isPresent());
+
+        perform(get(path), member)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.members.length()").value(1))
+                .andExpect(jsonPath("$.data.members[0].memberId").value(host.getId()))
+                .andExpect(jsonPath("$.data.members[0].latitude").value(37.4979))
+                .andExpect(jsonPath("$.data.members[0].longitude").value(127.0276))
+                .andExpect(jsonPath("$.data.members[0].updatedAt").isNotEmpty())
+                .andExpect(jsonPath("$.data.members[0].remainingMinutes").value(15))
+                .andExpect(jsonPath("$.data.members[0].estimatedArrivalTime").isNotEmpty())
+                .andExpect(jsonPath("$.data.members[0].isExpectedLate").value(false));
+        perform(get(path), outsider).andExpect(status().isForbidden());
+    }
+
+    @Test
+    @DisplayName("10분 넘게 위치를 보내지 않았거나 위치 공유를 종료한 참여자는 지도 조회에서 빠진다")
+    void locationSnapshotExcludesStaleAndStoppedMembers() throws Exception {
+        Member host = createMember("태양");
+        Member stale = createMember("오래됨");
+        Member stopped = createMember("종료함");
+        CreatedAppointment appointment = confirmedAppointment(host);
+        accept(appointment, stale);
+        accept(appointment, stopped);
+        depart(appointment, stale);
+        depart(appointment, stopped);
+        LocalDateTime now = LocalDateTime.now(TimeZones.SEOUL);
+        locationCache.put(appointment.id(), stale.getId(), 37.5, 127.0, DepartureStatus.DEPARTED, now.minusMinutes(11));
+        locationCache.put(appointment.id(), stopped.getId(), 37.5, 127.0, DepartureStatus.DEPARTED, now);
+        perform(patch(appointmentPath(appointment) + "/location-sharing"), stopped, Map.of("enabled", false))
+                .andExpect(status().isOk());
+
+        perform(get(appointmentPath(appointment) + "/locations"), host)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.members").isEmpty());
+    }
+
+    // ── 마이페이지 위치 공유 설정 적용 ─────────────────────────────────────────
+
+    @Test
+    @DisplayName("마이페이지 위치 공유 범위가 NONE이면 위치를 보내도 /user/queue/errors로 에러를 받고 브로드캐스트되지 않는다")
+    void locationSharingScopeNoneBlocksSend() throws Exception {
+        Member host = createMember("태양");
+        Member member = createMember("태희");
+        CreatedAppointment appointment = confirmedAppointment(host);
+        accept(appointment, member);
+        depart(appointment, host);
+        perform(put("/api/v1/members/me/location-sharing"), host,
+                Map.of("enabled", true, "scope", "NONE", "startMinutesBefore", 30)).andExpect(status().isOk());
+
+        StompSession hostSession = connect(host, new LinkedBlockingQueue<>());
+        StompSession memberSession = connect(member, new LinkedBlockingQueue<>());
+        BlockingQueue<Map<?, ?>> errorQueue = subscribe(hostSession, "/user/queue/errors");
+        BlockingQueue<Map<?, ?>> locationQueue = subscribe(memberSession,
+                "/sub/appointments/" + appointment.id() + "/location");
+
+        hostSession.send("/pub/appointments/" + appointment.id() + "/location",
+                Map.of("latitude", 37.4979, "longitude", 127.0276));
+
+        Map<?, ?> error = errorQueue.poll(3, TimeUnit.SECONDS);
+        assertThat(error).isNotNull();
+        assertThat(error.get("code")).isEqualTo("LOCATION_SHARING_DISABLED_BY_SETTING");
+        assertThat(locationQueue.poll(500, TimeUnit.MILLISECONDS)).isNull();
+    }
+
+    @Test
+    @DisplayName("이동 중에 마이페이지 위치 공유를 끄면 SETTING_DISABLED로 공유 종료 이벤트가 가고 지도 조회에서 빠진다")
+    void disablingLocationSharingSettingEndsOngoingSharing() throws Exception {
+        Member host = createMember("태양");
+        Member member = createMember("태희");
+        CreatedAppointment appointment = confirmedAppointment(host);
+        accept(appointment, member);
+        depart(appointment, host);
+        locationCache.put(appointment.id(), host.getId(), 37.5, 127.0, DepartureStatus.DEPARTED,
+                LocalDateTime.now(TimeZones.SEOUL));
+        perform(get(appointmentPath(appointment) + "/locations"), member)
+                .andExpect(jsonPath("$.data.members.length()").value(1));
+
+        StompSession memberSession = connect(member, new LinkedBlockingQueue<>());
+        BlockingQueue<Map<?, ?>> endQueue = subscribe(memberSession,
+                "/sub/appointments/" + appointment.id() + "/location-end");
+
+        perform(put("/api/v1/members/me/location-sharing"), host,
+                Map.of("enabled", false, "scope", "PARTICIPANTS", "startMinutesBefore", 30)).andExpect(status().isOk());
+
+        Map<?, ?> ended = endQueue.poll(3, TimeUnit.SECONDS);
+        assertThat(ended).isNotNull();
+        assertThat(((Number) ended.get("memberId")).longValue()).isEqualTo(host.getId());
+        assertThat(ended.get("reason")).isEqualTo("SETTING_DISABLED");
+        perform(get(appointmentPath(appointment) + "/locations"), member)
+                .andExpect(jsonPath("$.data.members").isEmpty());
     }
 }

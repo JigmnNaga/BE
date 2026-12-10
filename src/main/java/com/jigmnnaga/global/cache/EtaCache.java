@@ -107,6 +107,25 @@ public class EtaCache {
         }
     }
 
+    /** 저장된 최신 ETA 결과를 반환합니다. 없거나 읽을 수 없으면 비어 있습니다. */
+    public Optional<EtaInfo> get(Long appointmentId, Long memberId) {
+        try {
+            Object rawValue = redisTemplate.opsForHash().get(RESULT_KEY_PREFIX + appointmentId, String.valueOf(memberId));
+            if (rawValue == null) {
+                return Optional.empty();
+            }
+            Map<?, ?> entry = objectMapper.readValue(rawValue.toString(), Map.class);
+            return Optional.of(new EtaInfo(
+                    LocalDateTime.parse((String) entry.get("estimatedArrivalTime")),
+                    Integer.parseInt((String) entry.get("remainingMinutes")),
+                    LocalDateTime.parse((String) entry.get("calculatedAt"))
+            ));
+        } catch (Exception e) {
+            log.warn("ETA 캐시 조회 실패: {}", e.getMessage());
+            return Optional.empty();
+        }
+    }
+
     /**
      * 약속의 ETA 결과 캐시를 삭제합니다.
      *
@@ -123,5 +142,8 @@ public class EtaCache {
 
     public String throttleKey(Long appointmentId, Long memberId) {
         return THROTTLE_KEY_PREFIX + appointmentId + ":" + memberId;
+    }
+
+    public record EtaInfo(LocalDateTime estimatedArrivalTime, int remainingMinutes, LocalDateTime calculatedAt) {
     }
 }

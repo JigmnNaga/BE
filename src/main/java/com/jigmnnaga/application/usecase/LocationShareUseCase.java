@@ -51,6 +51,9 @@ public class LocationShareUseCase {
         if (!me.isLocationSharingEnabled()) {
             throw new BusinessException(ErrorCode.LOCATION_SHARING_STOPPED);
         }
+        if (!me.getMember().allowsLocationSharing()) {
+            throw new BusinessException(ErrorCode.LOCATION_SHARING_DISABLED_BY_SETTING);
+        }
 
         LocalDateTime now = LocalDateTime.now(TimeZones.SEOUL);
         Optional<LocalDateTime> lastUpdated = locationCache.getLastUpdatedAt(appointmentId, memberId);

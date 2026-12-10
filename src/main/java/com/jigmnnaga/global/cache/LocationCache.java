@@ -61,6 +61,25 @@ public class LocationCache {
         }
     }
 
+    /** 저장된 최신 위치를 반환합니다. 없거나 읽을 수 없으면 비어 있습니다. */
+    public Optional<CachedLocation> get(Long appointmentId, Long memberId) {
+        try {
+            Object rawValue = redisTemplate.opsForHash().get(key(appointmentId), field(memberId));
+            if (rawValue == null) {
+                return Optional.empty();
+            }
+            Map<?, ?> entry = objectMapper.readValue(rawValue.toString(), Map.class);
+            return Optional.of(new CachedLocation(
+                    Double.parseDouble((String) entry.get("latitude")),
+                    Double.parseDouble((String) entry.get("longitude")),
+                    LocalDateTime.parse((String) entry.get("updatedAt"))
+            ));
+        } catch (Exception e) {
+            log.warn("위치 캐시 조회 실패: appointmentId={}, memberId={}", appointmentId, memberId, e);
+            return Optional.empty();
+        }
+    }
+
     public void remove(Long appointmentId, Long memberId) {
         try {
             redisTemplate.opsForHash().delete(key(appointmentId), field(memberId));
@@ -75,5 +94,8 @@ public class LocationCache {
 
     private String field(Long memberId) {
         return String.valueOf(memberId);
+    }
+
+    public record CachedLocation(double latitude, double longitude, LocalDateTime updatedAt) {
     }
 }

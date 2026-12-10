@@ -33,7 +33,7 @@ class AppointmentParticipantDepartureStatusTest {
     void departFromBeforeDeparture() {
         AppointmentParticipant participant = participant();
 
-        participant.depart();
+        participant.depart(LocalDateTime.now());
 
         assertThat(participant.getDepartureStatus()).isEqualTo(DepartureStatus.DEPARTED);
     }
@@ -42,7 +42,7 @@ class AppointmentParticipantDepartureStatusTest {
     @DisplayName("DEPARTED 상태에서 arrive()를 호출하면 ARRIVED로 전이된다")
     void arriveFromDeparted() {
         AppointmentParticipant participant = participant();
-        participant.depart();
+        participant.depart(LocalDateTime.now());
 
         participant.arrive(LocalDateTime.now());
 
@@ -53,9 +53,9 @@ class AppointmentParticipantDepartureStatusTest {
     @DisplayName("DEPARTED 상태에서 depart()를 다시 호출하면 ALREADY_DEPARTED 예외가 발생한다")
     void departAgainWhenAlreadyDeparted() {
         AppointmentParticipant participant = participant();
-        participant.depart();
+        participant.depart(LocalDateTime.now());
 
-        assertThatThrownBy(participant::depart)
+        assertThatThrownBy(() -> participant.depart(LocalDateTime.now()))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode())
                 .isEqualTo(ErrorCode.ALREADY_DEPARTED);
@@ -65,7 +65,7 @@ class AppointmentParticipantDepartureStatusTest {
     @DisplayName("ARRIVED 상태에서 arrive()를 다시 호출하면 ALREADY_ARRIVED 예외가 발생한다")
     void arriveAgainWhenAlreadyArrived() {
         AppointmentParticipant participant = participant();
-        participant.depart();
+        participant.depart(LocalDateTime.now());
         participant.arrive(LocalDateTime.now());
 
         assertThatThrownBy(() -> participant.arrive(LocalDateTime.now()))
@@ -89,10 +89,10 @@ class AppointmentParticipantDepartureStatusTest {
     @DisplayName("ARRIVED 상태에서 depart()를 호출하면 ALREADY_ARRIVED 예외가 발생한다")
     void departAfterArrived() {
         AppointmentParticipant participant = participant();
-        participant.depart();
+        participant.depart(LocalDateTime.now());
         participant.arrive(LocalDateTime.now());
 
-        assertThatThrownBy(participant::depart)
+        assertThatThrownBy(() -> participant.depart(LocalDateTime.now()))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode())
                 .isEqualTo(ErrorCode.ALREADY_ARRIVED);
@@ -103,7 +103,7 @@ class AppointmentParticipantDepartureStatusTest {
     void existingStatusFieldsAreUnaffected() {
         AppointmentParticipant participant = participant();
 
-        participant.depart();
+        participant.depart(LocalDateTime.now());
         participant.arrive(LocalDateTime.now());
 
         assertThat(participant.getStatus()).isEqualTo(ParticipationStatus.ACCEPTED);

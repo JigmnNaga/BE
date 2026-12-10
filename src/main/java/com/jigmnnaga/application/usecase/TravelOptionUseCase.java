@@ -101,7 +101,8 @@ public class TravelOptionUseCase {
     @Transactional
     public void depart(Long memberId, Long appointmentId) {
         AppointmentParticipant me = getTravelableParticipant(memberId, appointmentId);
-        me.depart();
+        LocalDateTime departedAt = LocalDateTime.now(TimeZones.SEOUL);
+        me.depart(departedAt);
 
         // 상태 전이 성공 후 다른 ACCEPTED + ATTENDING 참여자에게 출발 알림 발송
         // me.depart()가 예외를 던지면 아래 코드에 도달하지 않으므로 중복 발송 없음
@@ -111,7 +112,6 @@ public class TravelOptionUseCase {
                 appointmentEventFactory.departed(me.getAppointment(), nickname, recipientIds));
 
         // 지도·현황 화면을 보고 있는 참여자가 위치 전송을 기다리지 않고 바로 출발 상태를 반영하도록 커밋 후 브로드캐스트
-        LocalDateTime departedAt = LocalDateTime.now(TimeZones.SEOUL);
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {

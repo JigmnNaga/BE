@@ -111,6 +111,8 @@ public class AppointmentParticipant extends BaseEntity {
     @Column(nullable = false)
     private boolean locationSharingEnabled = true;
 
+    private LocalDateTime departedAt;
+
     private LocalDateTime arrivedAt;
 
     // 출발 시간 알림 이력 (참여자 단위)
@@ -196,7 +198,7 @@ public class AppointmentParticipant extends BaseEntity {
         return existingLat.compareTo(incomingLat) != 0 || existingLon.compareTo(incomingLon) != 0;
     }
 
-    public void depart() {
+    public void depart(LocalDateTime departedAt) {
         if (departureStatus == DepartureStatus.DEPARTED) {
             throw new BusinessException(ErrorCode.ALREADY_DEPARTED);
         }
@@ -204,6 +206,7 @@ public class AppointmentParticipant extends BaseEntity {
             throw new BusinessException(ErrorCode.ALREADY_ARRIVED);
         }
         this.departureStatus = DepartureStatus.DEPARTED;
+        this.departedAt = departedAt;
     }
 
     public void arrive(LocalDateTime arrivedAt) {

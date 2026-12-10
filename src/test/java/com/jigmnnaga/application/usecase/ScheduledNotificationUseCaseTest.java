@@ -852,7 +852,7 @@ class ScheduledNotificationUseCaseTest extends IntegrationTestSupport {
 
         transactionTemplate.executeWithoutResult(status -> {
             Appointment appointment = appointmentRepository.findById(appointmentId).orElseThrow();
-            appointment.findAcceptedParticipant(member.getId()).orElseThrow().depart();
+            appointment.findAcceptedParticipant(member.getId()).orElseThrow().depart(LocalDateTime.now());
         });
 
         scheduledNotificationUseCase.sendDepartureTimeNotifications(now);

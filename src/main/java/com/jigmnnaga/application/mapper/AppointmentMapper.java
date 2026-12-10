@@ -4,6 +4,7 @@ import com.jigmnnaga.application.dto.request.AppointmentCreateRequest;
 import com.jigmnnaga.application.dto.response.AppointmentConfirmResponse;
 import com.jigmnnaga.application.dto.response.AppointmentCreateResponse;
 import com.jigmnnaga.application.dto.response.AppointmentDetailResponse;
+import com.jigmnnaga.application.dto.response.DepartureLocationResponse;
 import com.jigmnnaga.domain.entity.Appointment;
 import com.jigmnnaga.domain.entity.AppointmentCandidateDate;
 import com.jigmnnaga.domain.entity.AppointmentCandidateLocation;
@@ -98,6 +99,7 @@ public class AppointmentMapper {
                         .attendanceStatus(participant.getAttendanceStatus())
                         .travelMode(participant.getTravelMode())
                         .departureStatus(participant.getDepartureStatus())
+                        .departedAt(participant.getDepartedAt())
                         .arrivedAt(participant.getArrivedAt())
                         .build())
                 .toList();
@@ -133,6 +135,9 @@ public class AppointmentMapper {
                 .myNotificationEnabled(me.isNotificationEnabled())
                 .myTravelMode(me.getTravelMode())
                 .myDepartureStatus(me.getDepartureStatus())
+                .myTravelDurationMinutes(me.getTravelDurationMinutes())
+                .myDepartedAt(me.getDepartedAt())
+                .myDepartureLocation(toDepartureLocationResponse(me))
                 .joinedCount(participants.size())
                 .scheduleSubmittedCount(scheduleSubmittedCount)
                 .members(members)
@@ -160,6 +165,10 @@ public class AppointmentMapper {
                 .latitude(location.getLatitude())
                 .longitude(location.getLongitude())
                 .build();
+    }
+
+    private DepartureLocationResponse toDepartureLocationResponse(AppointmentParticipant participant) {
+        return participant.hasDepartureLocation() ? DepartureLocationResponse.from(participant) : null;
     }
 
     private AppointmentDetailResponse.DetailPlaceResponse toDetailPlaceResponse(Appointment appointment) {

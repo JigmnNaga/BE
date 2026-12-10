@@ -56,7 +56,7 @@ public class MemberController {
         return CommonResponse.success(ResponseMessage.MY_INFO_GET_SUCCESS, response);
     }
 
-    @Operation(summary = "약속 통계 조회", description = "프로필 화면의 총 약속, 제때 도착, 지각 수와 제때 도착률(%)을 조회합니다. 확정된 뒤 약속 시간이 지난 약속 중 참석으로 응답한 약속만 집계하며, 취소된 약속은 제외합니다. 약속 시각(분 단위)까지 도착하면 제때 도착이고, 늦게 도착했거나 도착 기록이 없으면 지각입니다. 집계할 약속이 없으면 onTimeRate는 null입니다.")
+    @Operation(summary = "약속 통계 조회", description = "프로필 화면의 총 약속, 제때 도착, 지각 수와 제때 도착률(%)을 조회합니다. 확정된 뒤 약속 시간이 지난 약속 중 참석으로 응답했거나 출발한 약속만 집계하며, 취소된 약속은 제외합니다. 약속 시각(분 단위)까지 도착하면 제때 도착이고, 늦게 도착했거나 도착 기록이 없으면 지각입니다. 집계할 약속이 없으면 onTimeRate는 null입니다.")
     @GetMapping("/me/stats")
     public CommonResponse<AppointmentStatsResponse> getAppointmentStats(
             @Parameter(hidden = true) @LoginMember Long memberId

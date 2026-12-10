@@ -99,14 +99,15 @@ class AppointmentParticipantDepartureStatusTest {
     }
 
     @Test
-    @DisplayName("기존 ParticipationStatus 및 AttendanceStatus 동작에 영향을 주지 않는다")
-    void existingStatusFieldsAreUnaffected() {
+    @DisplayName("출발하면 참여 상태는 그대로이고, 참석 응답 전이어도 참석(ATTENDING)으로 바뀐다")
+    void departMarksAttendingWithoutChangingParticipation() {
         AppointmentParticipant participant = participant();
+        assertThat(participant.getAttendanceStatus()).isEqualTo(AttendanceStatus.PENDING);
 
         participant.depart(LocalDateTime.now());
         participant.arrive(LocalDateTime.now());
 
         assertThat(participant.getStatus()).isEqualTo(ParticipationStatus.ACCEPTED);
-        assertThat(participant.getAttendanceStatus()).isEqualTo(AttendanceStatus.PENDING);
+        assertThat(participant.getAttendanceStatus()).isEqualTo(AttendanceStatus.ATTENDING);
     }
 }

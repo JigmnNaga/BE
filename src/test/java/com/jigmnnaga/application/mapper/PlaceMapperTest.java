@@ -16,7 +16,7 @@ class PlaceMapperTest {
     private final PlaceMapper placeMapper = new PlaceMapper();
 
     private KakaoPlace place(String name, String category, String address, String latitude, String longitude) {
-        return new KakaoPlace("id-" + name, name, category, address, "", longitude, latitude);
+        return new KakaoPlace("id-" + name, name, category, address, "", longitude, latitude, "");
     }
 
     @Test
@@ -36,5 +36,18 @@ class PlaceMapperTest {
                 .containsExactly("서울역", "양평역", "양평역", "신논현역");
         assertThat(stations.get(0).lineNames()).isEqualTo("1호선, 4호선");
         assertThat(stations.get(3).lineNames()).isEqualTo("9호선");
+    }
+
+    @Test
+    @DisplayName("기준 좌표로 검색해 카카오가 distance를 주면 미터 정수로, 없으면 null로 내려준다")
+    void mapDistance() {
+        KakaoPlaceSearchResponse response = new KakaoPlaceSearchResponse(List.of(
+                new KakaoPlace("1", "카페 A", "음식점 > 카페", "서울 강남구 역삼동", "", "127.0280", "37.4980", "350"),
+                new KakaoPlace("2", "카페 B", "음식점 > 카페", "서울 강남구 역삼동", "", "127.0290", "37.4990", "")
+        ), new KakaoMeta(false));
+
+        List<PlaceSearchResponse.PlaceResponse> places = placeMapper.toPlaceSearchResponse(response).places();
+
+        assertThat(places).extracting(PlaceSearchResponse.PlaceResponse::distance).containsExactly(350, null);
     }
 }

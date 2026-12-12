@@ -62,7 +62,19 @@ public class PlaceMapper {
                 .jibunAddress(emptyToNull(place.addressName()))
                 .latitude(Double.valueOf(place.y()))
                 .longitude(Double.valueOf(place.x()))
+                .distance(parseDistance(place.distance()))
                 .build();
+    }
+
+    private Integer parseDistance(String distance) {
+        if (distance == null || distance.isBlank()) {
+            return null;
+        }
+        try {
+            return Integer.valueOf(distance.strip());
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     private boolean isSameStation(KakaoPlace station, KakaoPlace place) {

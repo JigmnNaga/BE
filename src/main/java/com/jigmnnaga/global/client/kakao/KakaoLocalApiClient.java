@@ -29,7 +29,11 @@ public class KakaoLocalApiClient {
         this.restApiKey = kakaoProperties.restApiKey();
     }
 
-    public KakaoPlaceSearchResponse searchByKeyword(String query, String categoryGroupCode, int page, int size) {
+    /**
+     * @param origin null이 아니면 이 좌표 기준 거리순(sort=distance)으로 정렬하고 각 장소의 distance를 받는다
+     */
+    public KakaoPlaceSearchResponse searchByKeyword(String query, String categoryGroupCode, int page, int size,
+                                                    Coordinate origin) {
         if (restApiKey == null || restApiKey.isBlank()) {
             throw new BusinessException(ErrorCode.PLACE_SEARCH_UNAVAILABLE);
         }
@@ -44,6 +48,11 @@ public class KakaoLocalApiClient {
                         if (categoryGroupCode != null) {
                             uriBuilder.queryParam("category_group_code", categoryGroupCode);
                         }
+                        if (origin != null) {
+                            uriBuilder.queryParam("x", origin.longitude())
+                                    .queryParam("y", origin.latitude())
+                                    .queryParam("sort", "distance");
+                        }
                         return uriBuilder.build();
                     })
                     .header(HttpHeaders.AUTHORIZATION, KAKAO_REST_API_KEY_PREFIX + restApiKey)
@@ -56,5 +65,8 @@ public class KakaoLocalApiClient {
             log.warn("카카오 장소 검색 요청 실패", e);
             throw new BusinessException(ErrorCode.PLACE_SEARCH_FAILED);
         }
+    }
+
+    public record Coordinate(double latitude, double longitude) {
     }
 }

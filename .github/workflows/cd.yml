@@ -69,6 +69,13 @@ jobs:
           aws ecr get-login-password --region "$AWS_REGION" |
             docker login --username AWS --password-stdin "$REGISTRY"
 
+          # 배포마다 새 태그 이미지를 받으므로, 실행 중인 컨테이너가 쓰지 않는 이전 이미지를 먼저 지워 디스크를 확보한다.
+          # (볼륨은 건드리지 않는다: Redis 데이터 보존)
+          echo "Disk usage before cleanup:"
+          df -h /
+          docker image prune -af || true
+          docker builder prune -af >/dev/null 2>&1 || true
+
           docker pull "$IMAGE"
 
           echo "Checking available disk space..."
@@ -92,6 +99,8 @@ jobs:
             docker run -d \
               --name jigmnnaga-redis \
               --restart unless-stopped \
+              --log-opt max-size=10m \
+              --log-opt max-file=3 \
               --network jigmnnaga-network \
               --network-alias redis \
               --memory 128m \
@@ -149,6 +158,8 @@ jobs:
           docker run -d \
             --name jigmnnaga-backend \
             --restart unless-stopped \
+            --log-opt max-size=20m \
+            --log-opt max-file=5 \
             --network jigmnnaga-network \
             -p 8080:8080 \
             --env-file /home/ec2-user/jigmnnaga.env \
@@ -166,6 +177,9 @@ jobs:
 
             if echo "$RESPONSE" | grep -q '"status":"UP"'; then
               echo "Health check passed"
+              # 교체되어 더 이상 쓰이지 않는 이전 이미지를 정리한다.
+              docker image prune -af >/dev/null 2>&1 || true
+              df -h /
               exit 0
             fi
 

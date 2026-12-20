@@ -26,6 +26,16 @@ public class AppointmentParticipantGetService {
                 .filter(participant -> participant.getStatus() == ParticipationStatus.ACCEPTED);
     }
 
+    /**
+     * 비관적 쓰기 잠금을 걸고 조회합니다.
+     * 도착 확인 승인 처리 시 GPS 자동 도착과의 동시 수정을 직렬화합니다.
+     */
+    public Optional<AppointmentParticipant> findAcceptedByAppointmentIdAndMemberIdWithLock(
+            Long appointmentId, Long memberId) {
+        return appointmentParticipantRepository.findByAppointmentIdAndMemberIdAndStatusWithLock(
+                appointmentId, memberId, ParticipationStatus.ACCEPTED);
+    }
+
     public List<Long> findAllMutedMemberIdsByAppointmentId(Long appointmentId) {
         return appointmentParticipantRepository.findAllMutedMemberIdsByAppointmentId(appointmentId);
     }

@@ -92,7 +92,23 @@ public enum ErrorCode {
     LOCATION_SHARING_STOPPED(HttpStatus.FORBIDDEN, "위치 공유를 종료한 상태입니다. 다시 켠 후 공유할 수 있습니다."),
     LOCATION_UPDATE_TOO_FREQUENT(HttpStatus.TOO_MANY_REQUESTS, "위치를 너무 자주 업데이트할 수 없습니다."),
     LOCATION_SHARING_DISABLED_BY_SETTING(HttpStatus.FORBIDDEN, "마이페이지에서 위치 공유를 꺼 두어 위치를 공유할 수 없습니다."),
-    LOCATION_SHARING_ENDED(HttpStatus.FORBIDDEN, "약속이 종료되어 위치 공유가 끝났습니다.");
+    LOCATION_SHARING_ENDED(HttpStatus.FORBIDDEN, "약속이 종료되어 위치 공유가 끝났습니다."),
+
+    ARRIVAL_APPROVAL_NOT_PENDING(HttpStatus.CONFLICT, "이미 처리된 도착 확인 요청입니다."),
+    ARRIVAL_APPROVAL_NOT_FOUND(HttpStatus.NOT_FOUND, "존재하지 않는 도착 확인 요청입니다."),
+    ARRIVAL_APPROVAL_ALREADY_PENDING(HttpStatus.CONFLICT, "이미 처리 중인 도착 확인 요청이 있습니다."),
+    ARRIVAL_APPROVAL_REQUESTER_CANNOT_APPROVE(HttpStatus.FORBIDDEN, "요청자는 자신의 도착 확인 요청을 승인하거나 거절할 수 없습니다."),
+    ARRIVAL_APPROVAL_NOT_REQUESTER(HttpStatus.FORBIDDEN, "본인의 도착 확인 요청만 취소할 수 있습니다."),
+    ARRIVAL_APPROVAL_COOLDOWN(HttpStatus.TOO_MANY_REQUESTS, "거절 후 1분이 지나야 다시 요청할 수 있습니다."),
+    ARRIVAL_APPROVAL_NO_APPROVER(HttpStatus.BAD_REQUEST, "승인 가능한 다른 참여자가 없어 도착 확인 요청을 생성할 수 없습니다."),
+    INVALID_ARRIVED_AT_RANGE(HttpStatus.BAD_REQUEST, "도착 시각은 요청 시각 10분 전부터 현재까지만 선택할 수 있습니다."),
+    NOT_YET_ARRIVED(HttpStatus.BAD_REQUEST, "아직 도착 처리가 되지 않아 도착 시각을 수정할 수 없습니다."),
+    CORRECTION_TARGET_NOT_ARRIVED(HttpStatus.BAD_REQUEST, "대상 참여자가 아직 도착 처리되지 않아 도착 시각을 수정할 수 없습니다."),
+    CORRECTION_MISSING_TARGET(HttpStatus.BAD_REQUEST, "CORRECTION 타입은 도착 시각을 수정할 대상 참여자 ID가 필요합니다."),
+    CORRECTION_MISSING_PROPOSED_ARRIVED_AT(HttpStatus.BAD_REQUEST, "CORRECTION 타입은 제안 도착 시각이 필요합니다."),
+    INVALID_PROPOSED_ARRIVED_AT(HttpStatus.BAD_REQUEST, "제안 도착 시각은 약속 당일 범위 내, 현재 시각 이전이어야 합니다."),
+    ARRIVAL_MISSING_ARRIVED_AT(HttpStatus.BAD_REQUEST, "ARRIVAL 타입 승인에는 도착 시각이 필요합니다."),
+    MANUAL_ARRIVAL_DISABLED(HttpStatus.BAD_REQUEST, "수동 도착은 도착 확인 요청 API를 통해 처리해야 합니다.");
 
     private final HttpStatus httpStatus;
     private final String message;

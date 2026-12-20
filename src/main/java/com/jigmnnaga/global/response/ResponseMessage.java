@@ -65,7 +65,15 @@ public enum ResponseMessage {
     LOCATION_SHARING_UPDATE_SUCCESS("위치 공유 설정을 변경했습니다."),
     LOCATION_SNAPSHOT_GET_SUCCESS("참여자 위치를 조회했습니다."),
     NOTIFICATION_SETTINGS_GET_SUCCESS("전역 알림 설정을 조회했습니다."),
-    NOTIFICATION_SETTINGS_UPDATE_SUCCESS("전역 알림 설정을 저장했습니다.");
+    NOTIFICATION_SETTINGS_UPDATE_SUCCESS("전역 알림 설정을 저장했습니다."),
+    ARRIVAL_APPROVAL_CREATE_SUCCESS("도착 확인 요청을 전송했습니다."),
+    ARRIVAL_APPROVAL_APPROVE_SUCCESS("도착을 확인했습니다."),
+    ARRIVAL_APPROVAL_REJECT_SUCCESS("도착 확인 요청을 거절했습니다."),
+    ARRIVAL_APPROVAL_CANCEL_SUCCESS("도착 확인 요청을 취소했습니다."),
+    ARRIVAL_APPROVALS_GET_SUCCESS("도착 확인 요청 목록을 조회했습니다."),
+    ARRIVAL_APPROVAL_DETAIL_GET_SUCCESS("도착 확인 요청을 조회했습니다."),
+    ARRIVAL_APPROVAL_COOLDOWN_GET_SUCCESS("재요청 가능 시각을 조회했습니다."),
+    MY_LATEST_ARRIVAL_APPROVAL_GET_SUCCESS("내 최근 도착 확인 요청을 조회했습니다.");
 
     private final String message;
 }

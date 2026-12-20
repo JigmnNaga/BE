@@ -45,6 +45,10 @@ public class LocationShareUseCase {
         if (!appointment.isConfirmed()) {
             throw new BusinessException(ErrorCode.TRAVEL_DESTINATION_NOT_CONFIRMED);
         }
+        LocalDateTime now = LocalDateTime.now(TimeZones.SEOUL);
+        if (appointment.isLocationSharingEnded(now)) {
+            throw new BusinessException(ErrorCode.LOCATION_SHARING_ENDED);
+        }
         if (me.getDepartureStatus() != DepartureStatus.DEPARTED) {
             throw new BusinessException(ErrorCode.NOT_DEPARTED);
         }
@@ -55,7 +59,6 @@ public class LocationShareUseCase {
             throw new BusinessException(ErrorCode.LOCATION_SHARING_DISABLED_BY_SETTING);
         }
 
-        LocalDateTime now = LocalDateTime.now(TimeZones.SEOUL);
         Optional<LocalDateTime> lastUpdated = locationCache.getLastUpdatedAt(appointmentId, memberId);
         if (lastUpdated.isPresent() && Duration.between(lastUpdated.get(), now).compareTo(THROTTLE_INTERVAL) < 0) {
             throw new BusinessException(ErrorCode.LOCATION_UPDATE_TOO_FREQUENT);

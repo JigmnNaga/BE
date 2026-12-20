@@ -13,6 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.jigmnnaga.application.dto.response.kakao.KakaoCarRouteResponse;
+import com.jigmnnaga.application.usecase.ScheduledNotificationUseCase;
 import com.jigmnnaga.domain.entity.Appointment;
 import com.jigmnnaga.domain.entity.AppointmentParticipant;
 import com.jigmnnaga.domain.entity.DepartureStatus;
@@ -89,6 +90,9 @@ class LocationIntegrationTest extends IntegrationTestSupport {
 
     @Autowired
     private RedisTemplate<String, String> redisTemplate;
+
+    @Autowired
+    private ScheduledNotificationUseCase scheduledNotificationUseCase;
 
     @BeforeEach
     void clearRedisState() throws InterruptedException {
@@ -1110,5 +1114,121 @@ class LocationIntegrationTest extends IntegrationTestSupport {
         assertThat(ended.get("reason")).isEqualTo("SETTING_DISABLED");
         perform(get(appointmentPath(appointment) + "/locations"), member)
                 .andExpect(jsonPath("$.data.members").isEmpty());
+    }
+
+    // ── 약속 종료 시 위치 공유 마감 ──────────────────────────────────────────
+
+    private LocalDateTime confirmedDateTime(CreatedAppointment appointment) {
+        return transactionTemplate.execute(status ->
+                appointmentRepository.findById(appointment.id()).orElseThrow().getConfirmedDateTime());
+    }
+
+    @Test
+    @DisplayName("약속 상세는 위치 공유 종료 예정 시각(약속 시각 + 1시간)과 종료 여부를 내려준다")
+    void detailIncludesLocationSharingEnd() throws Exception {
+        Member host = createMember("태양");
+        CreatedAppointment appointment = confirmedAppointment(host);
+
+        perform(get(appointmentPath(appointment)), host)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.locationSharingEndsAt").value(daysLater(10) + "T16:00:00"))
+                .andExpect(jsonPath("$.data.locationSharingEnded").value(false));
+    }
+
+    @Test
+    @DisplayName("약속 시각 + 1시간이 지나면 미도착 참여자의 위치 공유를 APPOINTMENT_ENDED로 한 번만 종료하고, 이후 위치 전송·다시 켜기·지도 조회를 막는다")
+    void appointmentEndEndsLocationSharingOfNotArrivedMembers() throws Exception {
+        Member host = createMember("태양");
+        Member member = createMember("태희");
+        Member notDeparted = createMember("출발전");
+        CreatedAppointment appointment = confirmedAppointment(host);
+        accept(appointment, member);
+        accept(appointment, notDeparted);
+        depart(appointment, host);
+        depart(appointment, member);
+
+        StompSession hostSession = connect(host, new LinkedBlockingQueue<>());
+        StompSession observer = connect(notDeparted, new LinkedBlockingQueue<>());
+        BlockingQueue<Map<?, ?>> endQueue = subscribe(observer,
+                "/sub/appointments/" + appointment.id() + "/location-end");
+        BlockingQueue<Map<?, ?>> errorQueue = subscribe(hostSession, "/user/queue/errors");
+        hostSession.send("/pub/appointments/" + appointment.id() + "/location",
+                Map.of("latitude", 37.51, "longitude", 127.05));
+        Awaitility.await().atMost(Duration.ofSeconds(3))
+                .until(() -> cachedLocation(appointment, host) != null);
+
+        LocalDateTime endsAt = confirmedDateTime(appointment).plusHours(1);
+        scheduledNotificationUseCase.endLocationSharingForEndedAppointments(endsAt.minusMinutes(1));
+        assertThat(endQueue.poll(500, TimeUnit.MILLISECONDS)).isNull();
+
+        scheduledNotificationUseCase.endLocationSharingForEndedAppointments(endsAt);
+
+        List<Map<?, ?>> ended = List.of(endQueue.poll(3, TimeUnit.SECONDS), endQueue.poll(3, TimeUnit.SECONDS));
+        assertThat(ended.stream().map(e -> ((Number) e.get("memberId")).longValue()).toList())
+                .containsExactlyInAnyOrder(host.getId(), member.getId());
+        assertThat(ended.stream().map(e -> String.valueOf(e.get("reason"))).toList())
+                .containsOnly("APPOINTMENT_ENDED");
+        assertThat(cachedLocation(appointment, host)).isNull();
+
+        scheduledNotificationUseCase.endLocationSharingForEndedAppointments(endsAt.plusMinutes(1));
+        assertThat(endQueue.poll(500, TimeUnit.MILLISECONDS)).isNull();
+
+        Thread.sleep(1100);
+        hostSession.send("/pub/appointments/" + appointment.id() + "/location",
+                Map.of("latitude", 37.51, "longitude", 127.05));
+        Map<?, ?> error = errorQueue.poll(3, TimeUnit.SECONDS);
+        assertThat(error).isNotNull();
+        assertThat(error.get("code")).isEqualTo("LOCATION_SHARING_ENDED");
+
+        perform(patch(appointmentPath(appointment) + "/location-sharing"), host, Map.of("enabled", true))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("LOCATION_SHARING_ENDED"));
+        perform(get(appointmentPath(appointment) + "/locations"), notDeparted)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.members").isEmpty());
+        perform(get(appointmentPath(appointment)), host)
+                .andExpect(jsonPath("$.data.locationSharingEnded").value(true));
+    }
+
+    @Test
+    @DisplayName("약속 시각이 바뀌면 위치 공유 마감이 풀려 다시 공유할 수 있다")
+    void changingConfirmedTimeReopensLocationSharing() throws Exception {
+        Member host = createMember("태양");
+        CreatedAppointment appointment = confirmedAppointment(host);
+        scheduledNotificationUseCase.endLocationSharingForEndedAppointments(
+                confirmedDateTime(appointment).plusHours(1));
+        perform(get(appointmentPath(appointment)), host)
+                .andExpect(jsonPath("$.data.locationSharingEnded").value(true));
+
+        perform(put(appointmentPath(appointment) + "/confirmation/date-time"), host,
+                Map.of("date", daysLater(10).toString(), "time", "18:00")).andExpect(status().isOk());
+
+        perform(get(appointmentPath(appointment)), host)
+                .andExpect(jsonPath("$.data.locationSharingEndsAt").value(daysLater(10) + "T19:00:00"))
+                .andExpect(jsonPath("$.data.locationSharingEnded").value(false));
+    }
+
+    @Test
+    @DisplayName("약속을 취소하면 이동 중인 참여자의 위치 공유가 APPOINTMENT_CANCELED로 종료된다")
+    void cancelingAppointmentEndsLocationSharing() throws Exception {
+        Member host = createMember("태양");
+        Member member = createMember("태희");
+        CreatedAppointment appointment = confirmedAppointment(host);
+        accept(appointment, member);
+        depart(appointment, member);
+        locationCache.put(appointment.id(), member.getId(), 37.5, 127.0, DepartureStatus.DEPARTED,
+                LocalDateTime.now(TimeZones.SEOUL));
+
+        StompSession hostSession = connect(host, new LinkedBlockingQueue<>());
+        BlockingQueue<Map<?, ?>> endQueue = subscribe(hostSession,
+                "/sub/appointments/" + appointment.id() + "/location-end");
+
+        perform(post(appointmentPath(appointment) + "/cancel"), host).andExpect(status().isOk());
+
+        Map<?, ?> ended = endQueue.poll(3, TimeUnit.SECONDS);
+        assertThat(ended).isNotNull();
+        assertThat(((Number) ended.get("memberId")).longValue()).isEqualTo(member.getId());
+        assertThat(ended.get("reason")).isEqualTo("APPOINTMENT_CANCELED");
+        assertThat(cachedLocation(appointment, member)).isNull();
     }
 }

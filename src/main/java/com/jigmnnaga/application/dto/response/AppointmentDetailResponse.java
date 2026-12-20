@@ -37,6 +37,8 @@ public record AppointmentDetailResponse(
         Integer myTravelDurationMinutes,
         LocalDateTime myDepartedAt,
         DepartureLocationResponse myDepartureLocation,
+        LocalDateTime locationSharingEndsAt,
+        boolean locationSharingEnded,
         int joinedCount,
         int scheduleSubmittedCount,
         List<MemberStatusResponse> members

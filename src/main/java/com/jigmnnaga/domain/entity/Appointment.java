@@ -13,6 +13,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.OneToMany;
 import jakarta.persistence.Table;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -33,6 +34,9 @@ import org.hibernate.annotations.ColumnDefault;
 @Table(name = "appointment")
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class Appointment extends BaseEntity {
+
+    /** 약속 시각으로부터 이 시간이 지나면 약속이 끝난 것으로 보고 위치 공유를 마감한다. */
+    public static final Duration LOCATION_SHARING_END_AFTER = Duration.ofHours(1);
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -82,6 +86,9 @@ public class Appointment extends BaseEntity {
     // 방장이 최종 확정한 시각. 날짜·장소·세부 장소가 모두 저장돼 있어도 이 값이 없으면 확정 전이다.
     private LocalDateTime confirmedAt;
 
+    // 약속 종료·취소로 위치 공유를 마감 처리한 시각. 스케줄러 중복 처리 방지용.
+    private LocalDateTime locationSharingEndedAt;
+
     @OneToMany(mappedBy = "appointment", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<AppointmentCandidateDate> candidateDates = new ArrayList<>();
 
@@ -108,6 +115,7 @@ public class Appointment extends BaseEntity {
             participants.forEach(AppointmentParticipant::resetDepartureTimeNotifHistory);
             participants.forEach(AppointmentParticipant::resetLateNotifHistory);
             this.preAppointmentNotifiedAt = null;
+            this.locationSharingEndedAt = null;
         }
         this.confirmedDate = confirmedDate;
         this.confirmedTime = confirmedTime;
@@ -249,6 +257,35 @@ public class Appointment extends BaseEntity {
 
     public void cancel() {
         this.canceled = true;
+    }
+
+    /** 약속 시각 + 1시간. 확정 전이면 null. */
+    public LocalDateTime getLocationSharingEndsAt() {
+        return isConfirmed() ? getConfirmedDateTime().plus(LOCATION_SHARING_END_AFTER) : null;
+    }
+
+    public boolean isLocationSharingEnded(LocalDateTime now) {
+        if (canceled || locationSharingEndedAt != null) {
+            return true;
+        }
+        LocalDateTime endsAt = getLocationSharingEndsAt();
+        return endsAt != null && !now.isBefore(endsAt);
+    }
+
+    /**
+     * 위치 공유를 마감하고, 아직 도착하지 못한 채 위치를 공유하던 참여자의 공유를 끈다.
+     *
+     * @return 이번에 공유가 꺼진 참여자 (종료 이벤트 발송 대상)
+     */
+    public List<AppointmentParticipant> endLocationSharing(LocalDateTime endedAt) {
+        this.locationSharingEndedAt = endedAt;
+        List<AppointmentParticipant> stopped = participants.stream()
+                .filter(participant -> participant.getStatus() == ParticipationStatus.ACCEPTED)
+                .filter(participant -> participant.getDepartureStatus() == DepartureStatus.DEPARTED)
+                .filter(AppointmentParticipant::isLocationSharingEnabled)
+                .toList();
+        stopped.forEach(AppointmentParticipant::stopLocationSharing);
+        return stopped;
     }
 
     public void clearReferencesForDelete() {

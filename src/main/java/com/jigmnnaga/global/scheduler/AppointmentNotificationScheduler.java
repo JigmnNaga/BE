@@ -25,6 +25,7 @@ public class AppointmentNotificationScheduler {
         run("약속 5시간 전", () -> scheduledNotificationUseCase.sendPreAppointmentNotifications(now));
         run("출발 정보 입력 요청", () -> scheduledNotificationUseCase.sendDepartureInputReminders(now));
         run("출발 시간 알림", () -> scheduledNotificationUseCase.sendDepartureTimeNotifications(now));
+        run("위치 공유 종료", () -> scheduledNotificationUseCase.endLocationSharingForEndedAppointments(now));
         run("약속 자동 완료", () -> scheduledNotificationUseCase.completeOverdueAppointments(now));
     }
 

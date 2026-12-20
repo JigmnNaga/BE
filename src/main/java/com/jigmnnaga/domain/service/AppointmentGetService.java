@@ -74,6 +74,10 @@ public class AppointmentGetService {
         return appointmentRepository.findAllNeedingCompletion(cutoff.toLocalDate(), cutoff.toLocalTime());
     }
 
+    public List<Appointment> findAllNeedingLocationSharingEnd(LocalDateTime cutoff) {
+        return appointmentRepository.findAllNeedingLocationSharingEnd(cutoff.toLocalDate(), cutoff.toLocalTime());
+    }
+
     public List<Appointment> findAllConfirmedForDepartureInputReminder(LocalDate from, LocalDate to) {
         return appointmentRepository.findAllByCanceledFalseAndConfirmedDateBetween(from, to);
     }

@@ -91,7 +91,8 @@ public enum ErrorCode {
     NOT_DEPARTED(HttpStatus.FORBIDDEN, "출발 후에만 위치를 공유할 수 있습니다."),
     LOCATION_SHARING_STOPPED(HttpStatus.FORBIDDEN, "위치 공유를 종료한 상태입니다. 다시 켠 후 공유할 수 있습니다."),
     LOCATION_UPDATE_TOO_FREQUENT(HttpStatus.TOO_MANY_REQUESTS, "위치를 너무 자주 업데이트할 수 없습니다."),
-    LOCATION_SHARING_DISABLED_BY_SETTING(HttpStatus.FORBIDDEN, "마이페이지에서 위치 공유를 꺼 두어 위치를 공유할 수 없습니다.");
+    LOCATION_SHARING_DISABLED_BY_SETTING(HttpStatus.FORBIDDEN, "마이페이지에서 위치 공유를 꺼 두어 위치를 공유할 수 없습니다."),
+    LOCATION_SHARING_ENDED(HttpStatus.FORBIDDEN, "약속이 종료되어 위치 공유가 끝났습니다.");
 
     private final HttpStatus httpStatus;
     private final String message;

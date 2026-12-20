@@ -48,6 +48,9 @@ public class LocationSnapshotUseCase {
         }
 
         LocalDateTime now = LocalDateTime.now(TimeZones.SEOUL);
+        if (appointment.isLocationSharingEnded(now)) {
+            return new LocationSnapshotResponse(List.of());
+        }
         List<MemberLocationResponse> members = appointmentParticipantGetService
                 .findAllAcceptedWithMemberByAppointmentId(appointmentId).stream()
                 .filter(this::isSharingLocation)

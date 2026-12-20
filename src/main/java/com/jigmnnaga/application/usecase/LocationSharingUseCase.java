@@ -29,6 +29,9 @@ public class LocationSharingUseCase {
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_APPOINTMENT_PARTICIPANT));
 
         if (request.enabled()) {
+            if (me.getAppointment().isLocationSharingEnded(LocalDateTime.now(TimeZones.SEOUL))) {
+                throw new BusinessException(ErrorCode.LOCATION_SHARING_ENDED);
+            }
             me.resumeLocationSharing();
         } else if (me.isLocationSharingEnabled()) {
             me.stopLocationSharing();

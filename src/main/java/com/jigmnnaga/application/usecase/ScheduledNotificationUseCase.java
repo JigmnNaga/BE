@@ -2,6 +2,8 @@ package com.jigmnnaga.application.usecase;
 
 import com.jigmnnaga.application.event.AppointmentEventFactory;
 import com.jigmnnaga.application.event.AppointmentEventPublisher;
+import com.jigmnnaga.application.event.LocationSharingEndPublisher;
+import com.jigmnnaga.application.dto.response.LocationSharingEndedResponse.Reason;
 import com.jigmnnaga.domain.entity.Appointment;
 import com.jigmnnaga.domain.entity.AppointmentParticipant;
 import com.jigmnnaga.domain.entity.AttendanceStatus;
@@ -34,6 +36,7 @@ public class ScheduledNotificationUseCase {
     private final AppointmentGetService appointmentGetService;
     private final AppointmentEventPublisher appointmentEventPublisher;
     private final AppointmentEventFactory appointmentEventFactory;
+    private final LocationSharingEndPublisher locationSharingEndPublisher;
 
     @Transactional
     public int sendDeadlineReminders(LocalDateTime now) {
@@ -245,6 +248,20 @@ public class ScheduledNotificationUseCase {
             }
         }
         return count;
+    }
+
+    /**
+     * 약속 시각 + 1시간이 지난 약속의 위치 공유를 마감한다.
+     * 아직 도착하지 못하고 위치를 공유하던 참여자는 공유를 끄고 /location-end(APPOINTMENT_ENDED)를 보낸다.
+     */
+    @Transactional
+    public int endLocationSharingForEndedAppointments(LocalDateTime now) {
+        List<Appointment> appointments = appointmentGetService.findAllNeedingLocationSharingEnd(
+                now.minus(Appointment.LOCATION_SHARING_END_AFTER));
+        appointments.forEach(appointment -> appointment.endLocationSharing(now).forEach(participant ->
+                locationSharingEndPublisher.publishAfterCommit(appointment.getId(), participant.getMember().getId(),
+                        Reason.APPOINTMENT_ENDED, now)));
+        return appointments.size();
     }
 
     @Transactional

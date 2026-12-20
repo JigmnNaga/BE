@@ -40,4 +40,18 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long> 
     List<Appointment> findAllNeedingCompletion(
             @Param("cutoffDate") LocalDate cutoffDate,
             @Param("cutoffTime") LocalTime cutoffTime);
+
+    @Query("SELECT a FROM Appointment a " +
+           "WHERE a.canceled = false " +
+           "AND a.locationSharingEndedAt IS NULL " +
+           "AND a.confirmedAt IS NOT NULL " +
+           "AND a.confirmedDate IS NOT NULL " +
+           "AND a.confirmedTime IS NOT NULL " +
+           "AND a.confirmedLocation IS NOT NULL " +
+           "AND a.detailPlaceName IS NOT NULL " +
+           "AND (a.confirmedDate < :cutoffDate " +
+           "     OR (a.confirmedDate = :cutoffDate AND a.confirmedTime <= :cutoffTime))")
+    List<Appointment> findAllNeedingLocationSharingEnd(
+            @Param("cutoffDate") LocalDate cutoffDate,
+            @Param("cutoffTime") LocalTime cutoffTime);
 }

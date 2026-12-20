@@ -25,7 +25,7 @@ public class LocationSharingController {
 
     private final LocationSharingUseCase locationSharingUseCase;
 
-    @Operation(summary = "위치 공유 종료/다시 켜기", description = "enabled=false로 위치 공유를 종료합니다. 종료하면 저장된 최신 위치가 지워지고 /sub/appointments/{appointmentId}/location-end로 {memberId, reason: USER_REQUEST, endedAt}가 전송되며, 이후 보내는 위치는 거부됩니다. enabled=true로 다시 켤 수 있지만 도착한 뒤에는 켤 수 없습니다. 도착(자동 감지·도착하기)하면 별도 요청 없이 reason: ARRIVED로 공유가 종료됩니다.")
+    @Operation(summary = "위치 공유 종료/다시 켜기", description = "enabled=false로 위치 공유를 종료합니다. 종료하면 저장된 최신 위치가 지워지고 /sub/appointments/{appointmentId}/location-end로 {memberId, reason: USER_REQUEST, endedAt}가 전송되며, 이후 보내는 위치는 거부됩니다. enabled=true로 다시 켤 수 있지만 도착한 뒤에는 켤 수 없습니다. 도착(자동 감지·도착하기)하면 별도 요청 없이 reason: ARRIVED로 공유가 종료됩니다. 약속 시각 + 1시간이 지나면 아직 도착하지 못한 참여자도 reason: APPOINTMENT_ENDED로, 약속이 취소되면 reason: APPOINTMENT_CANCELED로 종료되며, 이후에는 다시 켤 수 없습니다(LOCATION_SHARING_ENDED).")
     @PatchMapping
     public CommonResponse<LocationSharingResponse> updateLocationSharing(
             @Parameter(hidden = true) @LoginMember Long memberId,

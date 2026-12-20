@@ -8,6 +8,8 @@ import com.jigmnnaga.domain.entity.Appointment;
 import com.jigmnnaga.domain.entity.AppointmentParticipant;
 import com.jigmnnaga.domain.service.AppointmentParticipantGetService;
 import com.jigmnnaga.global.config.InviteProperties;
+import com.jigmnnaga.global.util.TimeZones;
+import java.time.LocalDateTime;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -32,6 +34,7 @@ public class AppointmentDetailGetUseCase {
                 appointmentParticipantGetService.findAllAcceptedWithMemberByAppointmentId(appointmentId);
         String inviteUrl = inviteProperties.inviteUrl(appointment.getInviteCode());
 
-        return appointmentMapper.toDetailResponse(appointment, participants, me, inviteUrl);
+        return appointmentMapper.toDetailResponse(appointment, participants, me, inviteUrl,
+                LocalDateTime.now(TimeZones.SEOUL));
     }
 }

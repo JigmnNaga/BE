@@ -13,6 +13,7 @@ import com.jigmnnaga.domain.entity.Member;
 import com.jigmnnaga.domain.entity.ParticipantRole;
 import com.jigmnnaga.domain.entity.ParticipationStatus;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -86,7 +87,8 @@ public class AppointmentMapper {
     }
 
     public AppointmentDetailResponse toDetailResponse(Appointment appointment, List<AppointmentParticipant> participants,
-                                                      AppointmentParticipant me, String inviteUrl) {
+                                                      AppointmentParticipant me, String inviteUrl,
+                                                      LocalDateTime now) {
         List<AppointmentDetailResponse.MemberStatusResponse> members = participants.stream()
                 .sorted(Comparator.comparing((AppointmentParticipant participant) -> !participant.isHost()))
                 .map(participant -> AppointmentDetailResponse.MemberStatusResponse.builder()
@@ -138,6 +140,8 @@ public class AppointmentMapper {
                 .myTravelDurationMinutes(me.getTravelDurationMinutes())
                 .myDepartedAt(me.getDepartedAt())
                 .myDepartureLocation(toDepartureLocationResponse(me))
+                .locationSharingEndsAt(appointment.getLocationSharingEndsAt())
+                .locationSharingEnded(appointment.isLocationSharingEnded(now))
                 .joinedCount(participants.size())
                 .scheduleSubmittedCount(scheduleSubmittedCount)
                 .members(members)

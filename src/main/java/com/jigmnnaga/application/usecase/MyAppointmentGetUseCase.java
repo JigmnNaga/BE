@@ -40,7 +40,7 @@ public class MyAppointmentGetUseCase {
         return getMyAcceptedAppointments(memberId).stream()
                 .filter(appointment -> appointment.isUpcoming(now) == isUpcoming)
                 .sorted(comparator)
-                .map(appointment -> myAppointmentMapper.toMyAppointmentResponse(appointment, memberId, unreadCounts))
+                .map(appointment -> myAppointmentMapper.toMyAppointmentResponse(appointment, memberId, unreadCounts, now))
                 .toList();
     }
 
@@ -53,7 +53,8 @@ public class MyAppointmentGetUseCase {
                 .filter(appointment -> appointment.getConfirmedDate() != null && appointment.isUpcoming(now))
                 .min(Comparator.comparing(Appointment::getConfirmedDateTime))
                 .map(appointment -> myAppointmentMapper.toMyAppointmentResponse(
-                        appointment, memberId, chatMessageGetService.countUnreadTextMessagesByAppointment(memberId)))
+                        appointment, memberId, chatMessageGetService.countUnreadTextMessagesByAppointment(memberId),
+                        now))
                 .orElse(null);
     }
 
@@ -68,7 +69,8 @@ public class MyAppointmentGetUseCase {
                 .toList();
 
         return myAppointmentMapper.toCalendarResponse(
-                appointments, memberId, chatMessageGetService.countUnreadTextMessagesByAppointment(memberId));
+                appointments, memberId, chatMessageGetService.countUnreadTextMessagesByAppointment(memberId),
+                LocalDateTime.now(TimeZones.SEOUL));
     }
 
     private List<Appointment> getMyAcceptedAppointments(Long memberId) {

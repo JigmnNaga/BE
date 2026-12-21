@@ -9,18 +9,22 @@ import com.jigmnnaga.domain.entity.Appointment;
 import com.jigmnnaga.domain.entity.AppointmentCandidateDate;
 import com.jigmnnaga.domain.entity.AppointmentCandidateLocation;
 import com.jigmnnaga.domain.entity.AppointmentParticipant;
+import com.jigmnnaga.domain.entity.AttendanceStatus;
 import com.jigmnnaga.domain.entity.DateSelectionType;
 import com.jigmnnaga.domain.entity.Member;
 import com.jigmnnaga.domain.entity.ParticipantRole;
 import com.jigmnnaga.domain.entity.ParticipationStatus;
 import com.jigmnnaga.domain.repository.AppointmentRepository;
 import com.jigmnnaga.support.IntegrationTestSupport;
+import com.jigmnnaga.global.util.TimeZones;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -55,6 +59,102 @@ class MyAppointmentIntegrationTest extends IntegrationTestSupport {
             }
             return appointment.getId();
         });
+    }
+
+    /** 최종 확정까지 마친 약속. 참여자 상태는 setup으로 조정한다 (index 0 = 방장). */
+    private void saveFinalizedAppointment(String title, LocalDateTime appointmentTime, List<Member> members,
+                                          Consumer<List<AppointmentParticipant>> setup) {
+        transactionTemplate.executeWithoutResult(status -> {
+            Appointment appointment = Appointment.builder()
+                    .title(title)
+                    .dateSelectionType(DateSelectionType.SINGLE)
+                    .responseDeadline(appointmentTime.minusDays(2))
+                    .inviteCode(title + "-" + System.nanoTime())
+                    .build();
+            appointment.addCandidateDate(AppointmentCandidateDate.builder()
+                    .candidateDate(appointmentTime.toLocalDate()).build());
+            AppointmentCandidateLocation location = AppointmentCandidateLocation.builder()
+                    .placeName("강남역").latitude(37.5).longitude(127.0).build();
+            appointment.addCandidateLocation(location);
+            List<AppointmentParticipant> participants = new ArrayList<>();
+            for (int i = 0; i < members.size(); i++) {
+                AppointmentParticipant participant = AppointmentParticipant.builder()
+                        .member(memberRepository.findById(members.get(i).getId()).orElseThrow())
+                        .role(i == 0 ? ParticipantRole.HOST : ParticipantRole.MEMBER)
+                        .status(ParticipationStatus.ACCEPTED)
+                        .build();
+                appointment.addParticipant(participant);
+                participants.add(participant);
+            }
+            appointmentRepository.save(appointment);
+            appointment.confirmDateTime(appointmentTime.toLocalDate(), appointmentTime.toLocalTime());
+            appointment.confirmLocation(location, "스터디카페", null, null, null);
+            appointment.finalizeConfirmation(appointmentTime.minusDays(1));
+            setup.accept(participants);
+        });
+    }
+
+    private static void arrived(AppointmentParticipant participant, LocalDateTime at) {
+        participant.depart(at.minusMinutes(30));
+        participant.arrive(at);
+    }
+
+    @Test
+    @DisplayName("약속 시각이 지나도 아직 도착하지 않은 참석자가 있으면 다가오는 약속(진행 중)에 남고, 모두 도착하면 지난 약속으로 옮겨진다")
+    void appointmentStaysUpcomingUntilAllAttendeesArrive() throws Exception {
+        Member me = createMember("나");
+        Member friend = createMember("친구");
+        Member absent = createMember("불참");
+        Member silent = createMember("무응답");
+        LocalDateTime now = LocalDateTime.now(TimeZones.SEOUL).withNano(0);
+        LocalDateTime twoHoursAgo = now.minusHours(2);
+
+        saveFinalizedAppointment("친구 미도착", twoHoursAgo, List.of(me, friend), participants -> {
+            arrived(participants.get(0), twoHoursAgo);
+            participants.get(1).depart(twoHoursAgo.minusMinutes(10));
+        });
+        saveFinalizedAppointment("모두 도착", twoHoursAgo, List.of(me, friend), participants ->
+                participants.forEach(participant -> arrived(participant, twoHoursAgo)));
+        saveFinalizedAppointment("불참·무응답만 미도착", twoHoursAgo, List.of(me, absent, silent), participants -> {
+            arrived(participants.get(0), twoHoursAgo);
+            participants.get(1).respondAttendance(AttendanceStatus.NOT_ATTENDING);
+        });
+        saveFinalizedAppointment("참석 응답 후 미출발", twoHoursAgo, List.of(me, friend), participants -> {
+            arrived(participants.get(0), twoHoursAgo);
+            participants.get(1).respondAttendance(AttendanceStatus.ATTENDING);
+        });
+        saveFinalizedAppointment("24시간 지난 미도착", now.minusHours(25), List.of(me, friend), participants ->
+                participants.get(1).depart(now.minusHours(26)));
+
+        JsonNode upcoming = data(perform(get("/api/v1/appointments/me").param("type", "UPCOMING"), me));
+        JsonNode past = data(perform(get("/api/v1/appointments/me").param("type", "PAST"), me));
+
+        assertThat(titles(upcoming)).containsExactlyInAnyOrder("친구 미도착", "참석 응답 후 미출발");
+        upcoming.forEach(item -> assertThat(item.get("inProgress").asBoolean()).isTrue());
+        assertThat(titles(past)).containsExactlyInAnyOrder("모두 도착", "불참·무응답만 미도착", "24시간 지난 미도착");
+        past.forEach(item -> assertThat(item.get("inProgress").asBoolean()).isFalse());
+    }
+
+    @Test
+    @DisplayName("약속 시각 전인 약속은 진행 중이 아니고, 취소된 약속은 미도착 참석자가 있어도 지난 약속이다")
+    void beforeTimeIsNotInProgressAndCanceledMovesToPast() throws Exception {
+        Member me = createMember("나");
+        Member friend = createMember("친구");
+        LocalDateTime now = LocalDateTime.now(TimeZones.SEOUL).withNano(0);
+
+        saveFinalizedAppointment("한 시간 뒤", now.plusHours(1), List.of(me, friend), participants -> {
+        });
+        saveFinalizedAppointment("취소됨", now.minusHours(2), List.of(me, friend), participants -> {
+            participants.get(1).depart(now.minusHours(3));
+            participants.get(0).getAppointment().cancel();
+        });
+
+        JsonNode upcoming = data(perform(get("/api/v1/appointments/me").param("type", "UPCOMING"), me));
+        JsonNode past = data(perform(get("/api/v1/appointments/me").param("type", "PAST"), me));
+
+        assertThat(titles(upcoming)).containsExactly("한 시간 뒤");
+        assertThat(upcoming.get(0).get("inProgress").asBoolean()).isFalse();
+        assertThat(titles(past)).containsExactly("취소됨");
     }
 
     private List<String> titles(JsonNode items) {

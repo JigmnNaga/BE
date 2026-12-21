@@ -47,6 +47,9 @@ import org.awaitility.Awaitility;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -63,6 +66,7 @@ import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
 
+@ExtendWith(OutputCaptureExtension.class)
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class LocationIntegrationTest extends IntegrationTestSupport {
 
@@ -1056,8 +1060,8 @@ class LocationIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
-    @DisplayName("10분 넘게 위치를 보내지 않았거나 위치 공유를 종료한 참여자는 지도 조회에서 빠진다")
-    void locationSnapshotExcludesStaleAndStoppedMembers() throws Exception {
+    @DisplayName("10분 넘게 위치가 안 온 참여자도 마지막 위치를 updatedAt과 함께 내려주고, 위치 공유를 종료한 참여자는 빠진다")
+    void locationSnapshotKeepsStaleLocationButExcludesStoppedMembers() throws Exception {
         Member host = createMember("태양");
         Member stale = createMember("오래됨");
         Member stopped = createMember("종료함");
@@ -1066,15 +1070,112 @@ class LocationIntegrationTest extends IntegrationTestSupport {
         accept(appointment, stopped);
         depart(appointment, stale);
         depart(appointment, stopped);
-        LocalDateTime now = LocalDateTime.now(TimeZones.SEOUL);
-        locationCache.put(appointment.id(), stale.getId(), 37.5, 127.0, DepartureStatus.DEPARTED, now.minusMinutes(11));
+        LocalDateTime now = LocalDateTime.now(TimeZones.SEOUL).withNano(0);
+        LocalDateTime staleAt = now.minusMinutes(25);
+        locationCache.put(appointment.id(), stale.getId(), 37.5, 127.0, DepartureStatus.DEPARTED, staleAt);
         locationCache.put(appointment.id(), stopped.getId(), 37.5, 127.0, DepartureStatus.DEPARTED, now);
         perform(patch(appointmentPath(appointment) + "/location-sharing"), stopped, Map.of("enabled", false))
                 .andExpect(status().isOk());
 
         perform(get(appointmentPath(appointment) + "/locations"), host)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.members").isEmpty());
+                .andExpect(jsonPath("$.data.members.length()").value(1))
+                .andExpect(jsonPath("$.data.members[0].memberId").value(stale.getId()))
+                .andExpect(jsonPath("$.data.members[0].updatedAt").value(staleAt.toString()));
+    }
+
+    @Test
+    @DisplayName("위치 캐시는 마지막 갱신 후 10분이 지나도 남아 있도록 TTL이 2시간이다")
+    void locationCacheKeepsLastLocationForTwoHours() {
+        locationCache.put(999_999L, 1L, 37.5, 127.0, DepartureStatus.DEPARTED, LocalDateTime.now(TimeZones.SEOUL));
+
+        Long ttlSeconds = redisTemplate.getExpire("location:appointment:999999");
+
+        assertThat(ttlSeconds).isBetween(Duration.ofMinutes(119).toSeconds(), Duration.ofHours(2).toSeconds());
+        redisTemplate.delete("location:appointment:999999");
+    }
+
+    // ── 진단 로그 ─────────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("위치 수신 시작과 거부 사유가 서버 로그에 남는다")
+    void locationReceiptAndRejectionAreLogged(CapturedOutput output) throws Exception {
+        Member host = createMember("태양");
+        Member member = createMember("태희");
+        CreatedAppointment appointment = confirmedAppointment(host);
+        accept(appointment, member);
+        depart(appointment, host);
+
+        StompSession hostSession = connect(host, new LinkedBlockingQueue<>());
+        StompSession memberSession = connect(member, new LinkedBlockingQueue<>());
+        BlockingQueue<Map<?, ?>> memberErrors = subscribe(memberSession, "/user/queue/errors");
+        BlockingQueue<Map<?, ?>> locationQueue = subscribe(memberSession,
+                "/sub/appointments/" + appointment.id() + "/location");
+
+        hostSession.send("/pub/appointments/" + appointment.id() + "/location",
+                Map.of("latitude", 37.51, "longitude", 127.05));
+        assertThat(locationQueue.poll(3, TimeUnit.SECONDS)).isNotNull();
+        memberSession.send("/pub/appointments/" + appointment.id() + "/location",
+                Map.of("latitude", 37.51, "longitude", 127.05));
+        assertThat(memberErrors.poll(3, TimeUnit.SECONDS)).isNotNull();
+
+        Awaitility.await().atMost(Duration.ofSeconds(3)).untilAsserted(() -> {
+            assertThat(output.getOut()).contains(
+                    "위치 수신 시작 memberId=" + host.getId() + " appointmentId=" + appointment.id());
+            assertThat(output.getOut()).contains(
+                    "위치 업데이트 거부 code=NOT_DEPARTED memberId=" + member.getId()
+                            + " destination=/pub/appointments/" + appointment.id() + "/location");
+        });
+    }
+
+    @Test
+    @DisplayName("1분 넘게 끊겼던 위치가 다시 오면 공백 시간과 함께 수신 재개 로그가 남는다")
+    void locationResumeAfterGapIsLogged(CapturedOutput output) throws Exception {
+        Member host = createMember("태양");
+        CreatedAppointment appointment = confirmedAppointment(host);
+        depart(appointment, host);
+        locationCache.put(appointment.id(), host.getId(), 37.5, 127.0, DepartureStatus.DEPARTED,
+                LocalDateTime.now(TimeZones.SEOUL).minusMinutes(5));
+
+        StompSession hostSession = connect(host, new LinkedBlockingQueue<>());
+        BlockingQueue<Map<?, ?>> locationQueue = subscribe(hostSession,
+                "/sub/appointments/" + appointment.id() + "/location");
+        hostSession.send("/pub/appointments/" + appointment.id() + "/location",
+                Map.of("latitude", 37.51, "longitude", 127.05));
+        assertThat(locationQueue.poll(3, TimeUnit.SECONDS)).isNotNull();
+
+        assertThat(output.getOut()).containsPattern(
+                "위치 수신 재개 memberId=" + host.getId() + " appointmentId=" + appointment.id() + " gapSeconds=(29\\d|30\\d)");
+    }
+
+    @Test
+    @DisplayName("자동 도착 판정 과정(반경 진입·도착 처리)과 ETA 갱신이 로그에 남는다")
+    void arrivalDetectionAndEtaAreLogged(CapturedOutput output) throws Exception {
+        Member host = createMember("태양");
+        CreatedAppointment appointment = confirmedAppointment(host);
+        depart(appointment, host);
+        when(kakaoMobilityApiClient.getCarRoute(anyDouble(), anyDouble(), anyDouble(), anyDouble()))
+                .thenReturn(Optional.of(taxiRoute(900)));
+
+        StompSession hostSession = connect(host, new LinkedBlockingQueue<>());
+        hostSession.send("/pub/appointments/" + appointment.id() + "/location",
+                Map.of("latitude", 37.51, "longitude", 127.05));
+        Awaitility.await().atMost(Duration.ofSeconds(3)).untilAsserted(() -> assertThat(output.getOut())
+                .contains("ETA 갱신 memberId=" + host.getId() + " appointmentId=" + appointment.id()));
+
+        Thread.sleep(1100);
+        hostSession.send("/pub/appointments/" + appointment.id() + "/location",
+                Map.of("latitude", 37.4979, "longitude", 127.0276));
+        Thread.sleep(1100);
+        hostSession.send("/pub/appointments/" + appointment.id() + "/location",
+                Map.of("latitude", 37.4979, "longitude", 127.0276));
+
+        Awaitility.await().atMost(Duration.ofSeconds(3)).untilAsserted(() -> {
+            assertThat(output.getOut()).contains("도착 반경 진입 memberId=" + host.getId()
+                    + " appointmentId=" + appointment.id() + " distanceMeters=0 count=2");
+            assertThat(output.getOut()).contains(
+                    "자동 도착 처리 memberId=" + host.getId() + " appointmentId=" + appointment.id());
+        });
     }
 
     // ── 마이페이지 위치 공유 설정 적용 ─────────────────────────────────────────

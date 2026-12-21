@@ -110,4 +110,31 @@ class AppointmentParticipantDepartureStatusTest {
         assertThat(participant.getStatus()).isEqualTo(ParticipationStatus.ACCEPTED);
         assertThat(participant.getAttendanceStatus()).isEqualTo(AttendanceStatus.ATTENDING);
     }
+
+    @Test
+    @DisplayName("참석했지만 도착하지 않은 참여자만 노쇼로 기록되고, 노쇼 이후에는 출발·도착할 수 없다")
+    void markNoShowIfNotArrived() {
+        AppointmentParticipant departed = participant();
+        departed.depart(LocalDateTime.now());
+        AppointmentParticipant arrived = participant();
+        arrived.depart(LocalDateTime.now());
+        arrived.arrive(LocalDateTime.now());
+        AppointmentParticipant noResponse = participant();
+
+        assertThat(departed.markNoShowIfNotArrived()).isTrue();
+        assertThat(arrived.markNoShowIfNotArrived()).isFalse();
+        assertThat(noResponse.markNoShowIfNotArrived()).isFalse();
+        assertThat(departed.getDepartureStatus()).isEqualTo(DepartureStatus.NO_SHOW);
+        assertThat(arrived.getDepartureStatus()).isEqualTo(DepartureStatus.ARRIVED);
+        assertThat(noResponse.getDepartureStatus()).isEqualTo(DepartureStatus.BEFORE_DEPARTURE);
+
+        assertThatThrownBy(() -> departed.arrive(LocalDateTime.now()))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ErrorCode.MARKED_NO_SHOW);
+        assertThatThrownBy(() -> departed.depart(LocalDateTime.now()))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode())
+                .isEqualTo(ErrorCode.MARKED_NO_SHOW);
+    }
 }

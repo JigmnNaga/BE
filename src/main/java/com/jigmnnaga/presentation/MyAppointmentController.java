@@ -27,7 +27,7 @@ public class MyAppointmentController {
 
     private final MyAppointmentGetUseCase myAppointmentGetUseCase;
 
-    @Operation(summary = "내 약속 목록 조회", description = "참여 중인 약속을 다가오는 약속(UPCOMING, 가까운 순) 또는 지난 약속(PAST, 최근 순)으로 조회합니다.")
+    @Operation(summary = "내 약속 목록 조회", description = "참여 중인 약속을 다가오는 약속(UPCOMING, 가까운 순) 또는 지난 약속(PAST, 최근 순)으로 조회합니다. 최종 확정된 약속은 약속 시각이 지나도 참석자가 모두 도착할 때까지 다가오는 약속에 남고(inProgress=true), 약속 시각 + 24시간이 지나면 도착하지 않은 사람이 있어도 지난 약속으로 옮겨집니다.")
     @GetMapping
     public CommonResponse<List<MyAppointmentResponse>> getMyAppointments(
             @Parameter(hidden = true) @LoginMember Long memberId,

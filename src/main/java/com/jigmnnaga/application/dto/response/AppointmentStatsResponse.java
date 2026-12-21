@@ -7,6 +7,7 @@ public record AppointmentStatsResponse(
         int totalCount,
         int onTimeCount,
         int lateCount,
+        int noShowCount,
         Double onTimeRate
 ) {
 }

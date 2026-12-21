@@ -13,7 +13,6 @@ import com.jigmnnaga.global.cache.LatenessCache;
 import com.jigmnnaga.global.cache.LocationCache;
 import com.jigmnnaga.global.cache.LocationCache.CachedLocation;
 import com.jigmnnaga.global.util.TimeZones;
-import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -24,13 +23,11 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * 지도 화면에 처음 들어왔을 때 STOMP 갱신을 기다리지 않고 참여자 마커·ETA를 바로 그릴 수 있도록
  * Redis에 저장된 최신 위치와 ETA를 한 번에 내려준다.
+ * 오래된 위치도 마지막 위치로 내려주며, 앱은 updatedAt으로 "N분 전 위치"를 표시한다.
  */
 @Component
 @RequiredArgsConstructor
 public class LocationSnapshotUseCase {
-
-    /** 이 시간보다 오래된 위치는 현재 위치로 보기 어려워 내려주지 않는다. */
-    static final Duration STALE_AFTER = Duration.ofMinutes(10);
 
     private final AppointmentParticipantGetService appointmentParticipantGetService;
     private final LocationCache locationCache;
@@ -54,7 +51,7 @@ public class LocationSnapshotUseCase {
         List<MemberLocationResponse> members = appointmentParticipantGetService
                 .findAllAcceptedWithMemberByAppointmentId(appointmentId).stream()
                 .filter(this::isSharingLocation)
-                .map(participant -> toResponse(appointmentId, participant.getMember().getId(), now))
+                .map(participant -> toResponse(appointmentId, participant.getMember().getId()))
                 .flatMap(Optional::stream)
                 .toList();
         return new LocationSnapshotResponse(members);
@@ -66,9 +63,8 @@ public class LocationSnapshotUseCase {
                 && participant.getMember().allowsLocationSharing();
     }
 
-    private Optional<MemberLocationResponse> toResponse(Long appointmentId, Long memberId, LocalDateTime now) {
-        Optional<CachedLocation> location = locationCache.get(appointmentId, memberId)
-                .filter(cached -> cached.updatedAt().isAfter(now.minus(STALE_AFTER)));
+    private Optional<MemberLocationResponse> toResponse(Long appointmentId, Long memberId) {
+        Optional<CachedLocation> location = locationCache.get(appointmentId, memberId);
         if (location.isEmpty()) {
             return Optional.empty();
         }

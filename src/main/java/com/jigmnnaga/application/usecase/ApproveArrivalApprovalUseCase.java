@@ -18,7 +18,9 @@ import com.jigmnnaga.domain.service.AppointmentParticipantGetService;
 import com.jigmnnaga.domain.service.ArrivalApprovalRequestGetService;
 import com.jigmnnaga.global.util.TimeZones;
 import java.time.LocalDateTime;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,6 +46,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * approvalRequest.getProposedArrivedAt() 으로 arrivedAt 을 보정한다.
  * 요청 본문의 arrivedAt 은 사용하지 않는다.</p>
  */
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class ApproveArrivalApprovalUseCase {
@@ -125,30 +128,47 @@ public class ApproveArrivalApprovalUseCase {
             requesterParticipant.arrive(arrivedAt);
         }
 
+        String approverNickname = approverParticipant.getMember().getNickname();
+        String requesterNickname = approvalRequest.getRequester().getNickname();
         approvalRequest.approve(approverParticipant.getMember(), now, arrivedAt);
 
         // 위치 공유 종료
         locationSharingEndPublisher.publishAfterCommit(appointmentId, requesterId, Reason.ARRIVED, now);
 
-        // 알림: 요청자에게 승인 완료 통보
+        // 채팅방 시스템 메시지 (트랜잭션 커밋 후 WebSocket 방송)
+        appointmentEventPublisher.sendSystemMessage(
+                approvalRequest.getAppointment(),
+                appointmentEventFactory.arrivalApprovedChatMessage(approverNickname, requesterNickname));
+
+        // 알림: 모든 약속 참여자(승인자 제외)에게 전달
+        Long approverId = approverParticipant.getMember().getId();
+        List<Long> recipientIds = appointmentParticipantGetService
+                .findAllAcceptedWithMemberByAppointmentId(appointmentId).stream()
+                .map(p -> p.getMember().getId())
+                .filter(id -> !id.equals(approverId))
+                .toList();
         appointmentEventPublisher.publishNotification(
                 appointmentEventFactory.arrivalApproved(
-                        approvalRequest.getAppointment(), approvalId, requesterId));
+                        approvalRequest.getAppointment(), approvalId,
+                        recipientIds, approverNickname, requesterNickname));
 
         // 커밋 후 WebSocket 브로드캐스트
         final LocalDateTime finalArrivedAt = arrivedAt;
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
+                log.info("수동 도착 승인 완료 브로드캐스트. appointmentId={} approvalId={}", appointmentId, approvalId);
                 // 기존 도착 이벤트 (도착 상태 변경 표시용)
                 messagingTemplate.convertAndSend(
                         ARRIVAL_TOPIC_PREFIX + appointmentId + ARRIVAL_TOPIC_SUFFIX,
                         new ArrivalBroadcastResponse(requesterId, finalArrivedAt));
-                // 승인 요청 상태 변경 이벤트
+                // 승인 요청 상태 변경 이벤트 (승인자 정보 포함)
                 messagingTemplate.convertAndSend(
                         APPROVAL_TOPIC_PREFIX + appointmentId + APPROVAL_TOPIC_SUFFIX,
                         new ArrivalApprovalBroadcastResponse(
-                                approvalId, appointmentId, ArrivalApprovalType.ARRIVAL, ArrivalApprovalStatus.APPROVED));
+                                approvalId, appointmentId,
+                                ArrivalApprovalType.ARRIVAL, ArrivalApprovalStatus.APPROVED,
+                                approverId, approverNickname));
             }
         });
     }
@@ -167,23 +187,41 @@ public class ApproveArrivalApprovalUseCase {
 
         // CORRECTION: targetMember 의 arrivedAt 을 proposedArrivedAt 으로 보정
         targetParticipant.correctArrivedAt(proposedArrivedAt);
+
+        String approverNickname = approverParticipant.getMember().getNickname();
+        String requesterNickname = approvalRequest.getRequester().getNickname();
         approvalRequest.approve(approverParticipant.getMember(), now, proposedArrivedAt);
 
         Long requesterId = approvalRequest.getRequester().getId();
 
-        // 알림: 요청자에게 승인 완료 통보
+        // 채팅방 시스템 메시지 (트랜잭션 커밋 후 WebSocket 방송)
+        appointmentEventPublisher.sendSystemMessage(
+                approvalRequest.getAppointment(),
+                appointmentEventFactory.correctionApprovedChatMessage(approverNickname, requesterNickname));
+
+        // 알림: 모든 약속 참여자(승인자 제외)에게 전달
+        Long approverId = approverParticipant.getMember().getId();
+        List<Long> recipientIds = appointmentParticipantGetService
+                .findAllAcceptedWithMemberByAppointmentId(appointmentId).stream()
+                .map(p -> p.getMember().getId())
+                .filter(id -> !id.equals(approverId))
+                .toList();
         appointmentEventPublisher.publishNotification(
                 appointmentEventFactory.correctionApproved(
-                        approvalRequest.getAppointment(), approvalId, requesterId));
+                        approvalRequest.getAppointment(), approvalId,
+                        recipientIds, approverNickname, requesterNickname));
 
-        // 커밋 후 WebSocket 브로드캐스트
+        // 커밋 후 WebSocket 브로드캐스트 (승인자 정보 포함)
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
+                log.info("수동 도착 시각 수정 승인 완료 브로드캐스트. appointmentId={} approvalId={}", appointmentId, approvalId);
                 messagingTemplate.convertAndSend(
                         APPROVAL_TOPIC_PREFIX + appointmentId + APPROVAL_TOPIC_SUFFIX,
                         new ArrivalApprovalBroadcastResponse(
-                                approvalId, appointmentId, ArrivalApprovalType.CORRECTION, ArrivalApprovalStatus.APPROVED));
+                                approvalId, appointmentId,
+                                ArrivalApprovalType.CORRECTION, ArrivalApprovalStatus.APPROVED,
+                                approverId, approverNickname));
             }
         });
     }

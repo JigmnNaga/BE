@@ -174,12 +174,19 @@ public class AppointmentEventFactory {
                 approvalId);
     }
 
-    public NotificationEvent arrivalApproved(Appointment appointment, Long approvalId, Long requesterId) {
-        return new NotificationEvent(List.of(requesterId), appointment.getId(),
+    public NotificationEvent arrivalApproved(Appointment appointment, Long approvalId,
+                                              List<Long> recipientIds,
+                                              String approverNickname, String requesterNickname) {
+        return new NotificationEvent(recipientIds, appointment.getId(),
                 NotificationType.ARRIVAL_APPROVED,
-                "도착이 확인됐어요",
-                "'" + appointment.getTitle() + "' 약속에서 도착이 확인됐어요.",
+                approverNickname + "님이 도착을 확인했어요",
+                "'" + appointment.getTitle() + "' 약속에서 " + approverNickname + "님이 "
+                        + requesterNickname + "님의 도착을 확인했어요.",
                 approvalId);
+    }
+
+    public String arrivalApprovedChatMessage(String approverNickname, String requesterNickname) {
+        return approverNickname + "님이 " + requesterNickname + "님의 도착을 승인했어요";
     }
 
     public NotificationEvent arrivalRejected(Appointment appointment, Long approvalId, Long requesterId) {
@@ -218,12 +225,19 @@ public class AppointmentEventFactory {
                 approvalId);
     }
 
-    public NotificationEvent correctionApproved(Appointment appointment, Long approvalId, Long requesterId) {
-        return new NotificationEvent(List.of(requesterId), appointment.getId(),
+    public NotificationEvent correctionApproved(Appointment appointment, Long approvalId,
+                                                 List<Long> recipientIds,
+                                                 String approverNickname, String requesterNickname) {
+        return new NotificationEvent(recipientIds, appointment.getId(),
                 NotificationType.CORRECTION_APPROVED,
-                "도착 시각 수정이 완료됐어요",
-                "'" + appointment.getTitle() + "' 약속에서 도착 시각 수정이 완료됐어요.",
+                approverNickname + "님이 도착 시각 수정을 완료했어요",
+                "'" + appointment.getTitle() + "' 약속에서 " + approverNickname + "님이 "
+                        + requesterNickname + "님의 도착 시각 수정을 완료했어요.",
                 approvalId);
+    }
+
+    public String correctionApprovedChatMessage(String approverNickname, String requesterNickname) {
+        return approverNickname + "님이 " + requesterNickname + "님의 도착 시각 수정을 완료했어요";
     }
 
     public NotificationEvent correctionRejected(Appointment appointment, Long approvalId, Long requesterId) {

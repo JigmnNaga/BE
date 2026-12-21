@@ -6,7 +6,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.jigmnnaga.application.usecase.ScheduledNotificationUseCase;
 import com.jigmnnaga.domain.entity.Member;
+import com.jigmnnaga.global.util.TimeZones;
 import com.jigmnnaga.support.IntegrationTestSupport;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -22,6 +24,9 @@ class AppointmentStatsIntegrationTest extends IntegrationTestSupport {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private ScheduledNotificationUseCase scheduledNotificationUseCase;
 
     private CreatedAppointment confirmedAppointment(Member host, String attendanceStatus) throws Exception {
         CreatedAppointment appointment = createAppointment(host);
@@ -128,5 +133,42 @@ class AppointmentStatsIntegrationTest extends IntegrationTestSupport {
                 .andExpect(jsonPath("$.data.totalCount").value(2))
                 .andExpect(jsonPath("$.data.onTimeCount").value(1))
                 .andExpect(jsonPath("$.data.lateCount").value(1));
+    }
+
+    @Test
+    @DisplayName("약속이 자동 완료되면 끝내 도착하지 않은 참석자만 노쇼로 기록되고, 통계에서 지각과 따로 집계되며 이후 출발할 수 없다")
+    void autoCompletionMarksNoShow() throws Exception {
+        Member host = createMember("노쇼");
+        Member friend = createMember("도착");
+        Member absent = createMember("불참");
+        CreatedAppointment appointment = confirmedAppointment(host, "ATTENDING");
+        accept(appointment, friend);
+        accept(appointment, absent);
+        perform(put(appointmentPath(appointment) + "/attendance/me"), absent, Map.of("attendanceStatus", "NOT_ATTENDING"))
+                .andExpect(status().isOk());
+        perform(post(appointmentPath(appointment) + "/travel/departure"), host).andExpect(status().isOk());
+        perform(post(appointmentPath(appointment) + "/travel/departure"), friend).andExpect(status().isOk());
+        LocalDateTime appointmentTime = moveToPast(appointment);
+        arriveAt(appointment, friend, appointmentTime.minusMinutes(1));
+
+        scheduledNotificationUseCase.completeOverdueAppointments(LocalDateTime.now(TimeZones.SEOUL));
+
+        perform(get(appointmentPath(appointment)), host)
+                .andExpect(jsonPath("$.data.myDepartureStatus").value("NO_SHOW"))
+                .andExpect(jsonPath("$.data.members[?(@.memberId == %d)].departureStatus", friend.getId())
+                        .value("ARRIVED"))
+                .andExpect(jsonPath("$.data.members[?(@.memberId == %d)].departureStatus", absent.getId())
+                        .value("BEFORE_DEPARTURE"));
+        perform(get(STATS_PATH), host)
+                .andExpect(jsonPath("$.data.totalCount").value(1))
+                .andExpect(jsonPath("$.data.onTimeCount").value(0))
+                .andExpect(jsonPath("$.data.lateCount").value(0))
+                .andExpect(jsonPath("$.data.noShowCount").value(1));
+        perform(get(STATS_PATH), friend)
+                .andExpect(jsonPath("$.data.onTimeCount").value(1))
+                .andExpect(jsonPath("$.data.noShowCount").value(0));
+        perform(post(appointmentPath(appointment) + "/travel/departure"), host)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("MARKED_NO_SHOW"));
     }
 }

@@ -76,18 +76,22 @@ public class ArrivalDetectUseCase {
         Long memberId = participant.getMember().getId();
 
         if (distance > ARRIVAL_RADIUS_METERS) {
+            log.info("반경 외 — 카운트 초기화. appointmentId={}, memberId={}, distanceMeters={}",
+                    appointmentId, memberId, String.format("%.1f", distance));
             arrivalProximityCache.resetCount(appointmentId, memberId);
             return false;
         }
 
         long count = arrivalProximityCache.incrementCount(appointmentId, memberId);
+        log.info("반경 내 관측. appointmentId={}, memberId={}, distanceMeters={}, count={}",
+                appointmentId, memberId, String.format("%.1f", distance), count);
         if (count < REQUIRED_CONSECUTIVE_COUNT) {
             return false;
         }
 
         // 중복 도착 처리 방지 (원자적 SETNX)
         if (!arrivalProximityCache.tryClaimArrival(appointmentId, memberId)) {
-            log.debug("도착 처리 중복 — 이미 클레임됨. memberId={}, appointmentId={}", memberId, appointmentId);
+            log.info("도착 처리 중복 — 이미 클레임됨. appointmentId={}, memberId={}", appointmentId, memberId);
             return false;
         }
 
@@ -105,13 +109,14 @@ public class ArrivalDetectUseCase {
             }
             if (locked.getDepartureStatus() == DepartureStatus.ARRIVED) {
                 // 수동 승인이 먼저 완료됨 — GPS 처리를 생략해 arrivedAt 덮어쓰기를 방지한다.
-                log.debug("수동 승인 선점 — GPS 도착 처리 생략. memberId={}, appointmentId={}",
-                        memberId, appointmentId);
+                log.info("수동 승인 선점 — GPS 도착 처리 생략. appointmentId={}, memberId={}",
+                        appointmentId, memberId);
                 arrivalProximityCache.releaseClaim(appointmentId, memberId);
                 return true;
             }
 
             locked.arrive(now); // JPA dirty checking → @Transactional 커밋 시 자동 반영
+            log.info("GPS 자동 도착 처리 완료. appointmentId={}, memberId={}", appointmentId, memberId);
             arrivalProximityCache.resetCount(appointmentId, memberId);
             locationSharingEndPublisher.publishAfterCommit(appointmentId, memberId, Reason.ARRIVED, now);
 

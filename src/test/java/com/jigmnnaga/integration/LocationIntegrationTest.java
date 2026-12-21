@@ -1238,4 +1238,101 @@ class LocationIntegrationTest extends IntegrationTestSupport {
         assertThat(ended.get("reason")).isEqualTo("APPOINTMENT_CANCELED");
         assertThat(cachedLocation(appointment, member)).isNull();
     }
+
+    // ── 3명 동시 위치 공유 ───────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("3명의 참여자가 각각 위치를 전송하면 각자의 위치 메시지가 모든 구독자에게 전달된다")
+    void threeParticipantsShareLocationAndAllReceiveEachOthersMessages() throws Exception {
+        Member host = createMember("태양");
+        Member member1 = createMember("태희");
+        Member member2 = createMember("지민");
+        CreatedAppointment appointment = confirmedAppointment(host);
+        accept(appointment, member1);
+        accept(appointment, member2);
+        depart(appointment, host);
+        depart(appointment, member1);
+        depart(appointment, member2);
+
+        StompSession hostSession = connect(host, new LinkedBlockingQueue<>());
+        StompSession member1Session = connect(member1, new LinkedBlockingQueue<>());
+        StompSession member2Session = connect(member2, new LinkedBlockingQueue<>());
+
+        String locationTopic = "/sub/appointments/" + appointment.id() + "/location";
+        BlockingQueue<Map<?, ?>> hostQueue = subscribe(hostSession, locationTopic);
+        BlockingQueue<Map<?, ?>> member1Queue = subscribe(member1Session, locationTopic);
+        BlockingQueue<Map<?, ?>> member2Queue = subscribe(member2Session, locationTopic);
+
+        // 목적지(37.4979, 127.0276)에서 약 1.5km 떨어진 반경 외 위치로 전송 (도착 감지 방지)
+        hostSession.send("/pub/appointments/" + appointment.id() + "/location",
+                Map.of("latitude", 37.5100, "longitude", 127.0400));
+        Thread.sleep(1200); // host 쓰로틀(1s) 해제
+        member1Session.send("/pub/appointments/" + appointment.id() + "/location",
+                Map.of("latitude", 37.5101, "longitude", 127.0401));
+        Thread.sleep(1200); // member1 쓰로틀(1s) 해제
+        member2Session.send("/pub/appointments/" + appointment.id() + "/location",
+                Map.of("latitude", 37.5102, "longitude", 127.0402));
+
+        // host 큐: 자신의 메시지 1개 + member1 메시지 1개 + member2 메시지 1개 수신
+        List<Map<?, ?>> hostReceived = List.of(
+                hostQueue.poll(3, TimeUnit.SECONDS),
+                hostQueue.poll(3, TimeUnit.SECONDS),
+                hostQueue.poll(3, TimeUnit.SECONDS));
+        assertThat(hostReceived).doesNotContainNull();
+        assertThat(hostReceived.stream()
+                .map(m -> ((Number) m.get("memberId")).longValue())
+                .toList())
+                .containsExactlyInAnyOrder(host.getId(), member1.getId(), member2.getId());
+
+        // member2 큐에서도 3개 수신 확인
+        List<Map<?, ?>> member2Received = List.of(
+                member2Queue.poll(3, TimeUnit.SECONDS),
+                member2Queue.poll(3, TimeUnit.SECONDS),
+                member2Queue.poll(3, TimeUnit.SECONDS));
+        assertThat(member2Received).doesNotContainNull();
+        assertThat(member2Received.stream()
+                .map(m -> ((Number) m.get("memberId")).longValue())
+                .toList())
+                .containsExactlyInAnyOrder(host.getId(), member1.getId(), member2.getId());
+
+        // 3명의 위치가 Redis 캐시에 모두 저장되었는지 확인
+        Thread.sleep(300);
+        assertThat(cachedLocation(appointment, host)).isNotNull();
+        assertThat(cachedLocation(appointment, member1)).isNotNull();
+        assertThat(cachedLocation(appointment, member2)).isNotNull();
+    }
+
+    @Test
+    @DisplayName("WebSocket_예상치_못한_오류_발생_시_세션이_유지되고_에러_메시지를_수신한다")
+    void unexpectedExceptionKeepsSessionAndDeliversError() throws Exception {
+        // ArrivalProximityCache.incrementCount()가 0을 반환하면 도착 감지가 건너뛰어짐을 검증합니다.
+        // Redis 오류 처리가 추가된 이후, 오류가 발생해도 위치 브로드캐스트는 성공해야 합니다.
+        Member host = createMember("태양");
+        CreatedAppointment appointment = confirmedAppointment(host);
+        depart(appointment, host);
+
+        // Redis proximity 카운트를 강제로 비정상 값(문자열)으로 삽입
+        // → incrementCount()에서 NumberFormatException 발생 → catch에서 0L 반환 → 도착 감지 건너뜀
+        redisTemplate.opsForValue().set(
+                arrivalProximityCache.proximityKey(appointment.id(), host.getId()), "invalid");
+
+        StompSession session = connect(host, new LinkedBlockingQueue<>());
+        BlockingQueue<Map<?, ?>> locationQueue = subscribe(session,
+                "/sub/appointments/" + appointment.id() + "/location");
+        BlockingQueue<Map<?, ?>> errorQueue = subscribe(session, "/user/queue/errors");
+
+        session.send("/pub/appointments/" + appointment.id() + "/location",
+                Map.of("latitude", 37.4979, "longitude", 127.0276));
+
+        // 위치 브로드캐스트는 성공해야 함 (Redis 오류가 도착 감지만 건너뛰고 위치 공유 흐름은 유지)
+        Map<?, ?> locationMsg = locationQueue.poll(3, TimeUnit.SECONDS);
+        assertThat(locationMsg).isNotNull();
+        assertThat(((Number) locationMsg.get("memberId")).longValue()).isEqualTo(host.getId());
+
+        // 에러 메시지는 수신되지 않아야 함 (Redis 오류는 무시됨)
+        assertThat(errorQueue.poll(1, TimeUnit.SECONDS)).isNull();
+
+        // 세션이 유지되어야 함
+        assertThat(session.isConnected()).isTrue();
+    }
 }

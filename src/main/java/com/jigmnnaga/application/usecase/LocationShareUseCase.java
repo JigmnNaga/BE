@@ -14,10 +14,12 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class LocationShareUseCase {
@@ -34,6 +36,8 @@ public class LocationShareUseCase {
 
     @Transactional
     public void updateLocation(Long memberId, Long appointmentId, LocationUpdateRequest request) {
+        log.info("위치 수신: appointmentId={}, memberId={}", appointmentId, memberId);
+
         AppointmentParticipant me = appointmentParticipantGetService
                 .findAcceptedByAppointmentIdAndMemberId(appointmentId, memberId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_APPOINTMENT_PARTICIPANT));
@@ -71,9 +75,11 @@ public class LocationShareUseCase {
         // 1. 위치 먼저 브로드캐스트
         messagingTemplate.convertAndSend(LOCATION_TOPIC_PREFIX + appointmentId + LOCATION_TOPIC_SUFFIX,
                 new LocationBroadcastResponse(memberId, latitude, longitude, me.getDepartureStatus(), now));
+        log.info("위치 브로드캐스트 완료: appointmentId={}, memberId={}", appointmentId, memberId);
 
         // 2. 도착 감지 (반경 100m 이내 2회 연속 → ARRIVED로 변경, 커밋 후 /arrival 브로드캐스트)
         boolean arrived = arrivalDetectUseCase.detectAndArrive(me, appointmentId, latitude, longitude, now);
+        log.info("도착 감지 결과: appointmentId={}, memberId={}, arrived={}", appointmentId, memberId, arrived);
 
         // 3. 도착 전에만 ETA 계산 (쓰로틀 30초, 실패 시 무시)
         if (!arrived) {

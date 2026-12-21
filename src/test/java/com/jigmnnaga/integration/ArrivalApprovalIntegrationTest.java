@@ -283,7 +283,7 @@ class ArrivalApprovalIntegrationTest extends IntegrationTestSupport {
         depart(appointment, host);
 
         Long approvalId = createApprovalAndGetId(appointment, host, ArrivalApprovalType.ARRIVAL);
-        LocalDateTime arrivedAt = LocalDateTime.now().minusMinutes(2).withNano(0);
+        LocalDateTime arrivedAt = LocalDateTime.now(SEOUL).minusMinutes(2).withNano(0);
 
         approveRequest(appointment, approver, approvalId, arrivedAt)
                 .andExpect(status().isOk())
@@ -400,7 +400,7 @@ class ArrivalApprovalIntegrationTest extends IntegrationTestSupport {
         depart(appointment, host);
 
         Long approvalId = createApprovalAndGetId(appointment, host, ArrivalApprovalType.ARRIVAL);
-        LocalDateTime arrivedAt = LocalDateTime.now().minusMinutes(2).withNano(0);
+        LocalDateTime arrivedAt = LocalDateTime.now(SEOUL).minusMinutes(2).withNano(0);
 
         approveRequest(appointment, approver, approvalId, arrivedAt).andExpect(status().isOk());
         approveRequest(appointment, approver, approvalId, arrivedAt).andExpect(status().isConflict());

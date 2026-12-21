@@ -20,6 +20,7 @@ import com.jigmnnaga.support.IntegrationTestSupport;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -53,6 +54,7 @@ class ArrivalApprovalGpsIntegrationTest extends IntegrationTestSupport {
     @Autowired
     private ArrivalApprovalRequestRepository approvalRepository;
 
+    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private static final String APPROVALS_PATH = "/arrival-approvals";
 
     // ── 공통 헬퍼 ─────────────────────────────────────────────────────────────
@@ -207,7 +209,7 @@ class ArrivalApprovalGpsIntegrationTest extends IntegrationTestSupport {
         Long approvalId = createApprovalAndGetId(appointment, host, ArrivalApprovalType.ARRIVAL);
 
         // GPS 자동 도착
-        LocalDateTime gpsTime = LocalDateTime.now().minusSeconds(20).withNano(0);
+        LocalDateTime gpsTime = LocalDateTime.now(SEOUL).minusSeconds(20).withNano(0);
         simulateGpsArrival(appointment.id(), host.getId(), gpsTime);
 
         // 수동 승인: 승인자가 더 이른 시각 선택
@@ -417,7 +419,7 @@ class ArrivalApprovalGpsIntegrationTest extends IntegrationTestSupport {
         depart(appointment, host);
 
         Long approvalId = createApprovalAndGetId(appointment, host, ArrivalApprovalType.ARRIVAL);
-        LocalDateTime gpsTime = LocalDateTime.now().minusSeconds(5).withNano(0);
+        LocalDateTime gpsTime = LocalDateTime.now(SEOUL).minusSeconds(5).withNano(0);
         LocalDateTime approvalTime = gpsTime.minusSeconds(2);
 
         CountDownLatch startLatch = new CountDownLatch(1);
@@ -539,7 +541,7 @@ class ArrivalApprovalGpsIntegrationTest extends IntegrationTestSupport {
         depart(appointment, host);
 
         Long approvalId = createApprovalAndGetId(appointment, host, ArrivalApprovalType.ARRIVAL);
-        LocalDateTime approvalTime = LocalDateTime.now().minusSeconds(3).withNano(0);
+        LocalDateTime approvalTime = LocalDateTime.now(SEOUL).minusSeconds(3).withNano(0);
 
         CountDownLatch startLatch = new CountDownLatch(1);
         CountDownLatch doneLatch = new CountDownLatch(2);
@@ -687,7 +689,7 @@ class ArrivalApprovalGpsIntegrationTest extends IntegrationTestSupport {
 
         Long approvalId = createApprovalAndGetId(appointment, host, ArrivalApprovalType.ARRIVAL);
 
-        LocalDateTime manualTime = LocalDateTime.now().minusSeconds(8).withNano(0);
+        LocalDateTime manualTime = LocalDateTime.now(SEOUL).minusSeconds(8).withNano(0);
         LocalDateTime gpsTime = LocalDateTime.now().minusSeconds(3).withNano(0);
 
         // 1. 수동 승인 먼저 완료
@@ -719,7 +721,7 @@ class ArrivalApprovalGpsIntegrationTest extends IntegrationTestSupport {
 
         Long approvalId = createApprovalAndGetId(appointment, host, ArrivalApprovalType.ARRIVAL);
 
-        LocalDateTime manualTime = LocalDateTime.now().minusSeconds(8).withNano(0);
+        LocalDateTime manualTime = LocalDateTime.now(SEOUL).minusSeconds(8).withNano(0);
         LocalDateTime gpsTime = LocalDateTime.now().minusSeconds(2).withNano(0);
 
         // 수동 승인 스레드가 반드시 먼저 커밋하도록 approve → gps 순서를 CountDownLatch 로 제어한다.

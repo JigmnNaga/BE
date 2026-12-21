@@ -1170,12 +1170,15 @@ class LocationIntegrationTest extends IntegrationTestSupport {
         hostSession.send("/pub/appointments/" + appointment.id() + "/location",
                 Map.of("latitude", 37.4979, "longitude", 127.0276));
 
-        Awaitility.await().atMost(Duration.ofSeconds(3)).untilAsserted(() -> {
-            assertThat(output.getOut()).contains("도착 반경 진입 memberId=" + host.getId()
-                    + " appointmentId=" + appointment.id() + " distanceMeters=0 count=2");
-            assertThat(output.getOut()).contains(
-                    "자동 도착 처리 memberId=" + host.getId() + " appointmentId=" + appointment.id());
-        });
+        Awaitility.await().atMost(Duration.ofSeconds(3)).untilAsserted(() ->
+                assertThat(output.getOut()).contains(
+                        "GPS 자동 도착 처리 완료. appointmentId=" + appointment.id()
+                                + ", memberId=" + host.getId()));
+
+        AppointmentParticipant arrived = transactionTemplate.execute(status ->
+                appointmentParticipantRepository
+                        .findByAppointmentIdAndMemberId(appointment.id(), host.getId()).orElseThrow());
+        assertThat(arrived.getDepartureStatus()).isEqualTo(DepartureStatus.ARRIVED);
     }
 
     // ── 마이페이지 위치 공유 설정 적용 ─────────────────────────────────────────

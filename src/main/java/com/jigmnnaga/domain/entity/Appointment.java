@@ -38,6 +38,9 @@ public class Appointment extends BaseEntity {
     /** 약속 시각으로부터 이 시간이 지나면 약속이 끝난 것으로 보고 위치 공유를 마감한다. */
     public static final Duration LOCATION_SHARING_END_AFTER = Duration.ofHours(1);
 
+    /** 약속 시각으로부터 이 시간이 지나면 도착하지 않은 참석자가 있어도 약속을 끝난 것(자동 완료)으로 본다. */
+    public static final Duration COMPLETION_DELAY = Duration.ofHours(24);
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
@@ -309,11 +312,36 @@ public class Appointment extends BaseEntity {
         return confirmedAt != null && hasAllConfirmationItems();
     }
 
+    /**
+     * 다가오는 약속인지 여부. 약속 시각 전이거나, 약속 시각이 지났어도 아직 진행 중이면 다가오는 약속이다.
+     */
     public boolean isUpcoming(LocalDateTime now) {
         if (confirmedDate != null) {
-            return !now.isAfter(getConfirmedDateTime());
+            return !now.isAfter(getConfirmedDateTime()) || isInProgress(now);
         }
         return !getLastCandidateDate().isBefore(now.toLocalDate());
+    }
+
+    /**
+     * 약속 시각이 지났지만 참석자(ATTENDING) 중 아직 도착하지 않은 사람이 있는 상태.
+     * 최종 확정된 약속만 해당하며, 약속 시각 + 24시간(자동 완료 시점)이 지나면 도착하지 않은 사람이 있어도 끝난 것으로 본다.
+     */
+    public boolean isInProgress(LocalDateTime now) {
+        if (!isConfirmed() || canceled || completedAt != null) {
+            return false;
+        }
+        LocalDateTime appointmentTime = getConfirmedDateTime();
+        return now.isAfter(appointmentTime)
+                && now.isBefore(appointmentTime.plus(COMPLETION_DELAY))
+                && hasAttendeeNotArrived();
+    }
+
+    private boolean hasAttendeeNotArrived() {
+        // 출발하면 참석(ATTENDING)으로 바뀌므로, 참석 응답 없이 나온 사람도 여기에 포함된다.
+        return participants.stream()
+                .filter(participant -> participant.getStatus() == ParticipationStatus.ACCEPTED)
+                .filter(participant -> participant.getAttendanceStatus() == AttendanceStatus.ATTENDING)
+                .anyMatch(participant -> participant.getDepartureStatus() != DepartureStatus.ARRIVED);
     }
 
     public LocalDateTime getConfirmedDateTime() {

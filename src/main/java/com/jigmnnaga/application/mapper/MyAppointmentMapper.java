@@ -7,6 +7,7 @@ import com.jigmnnaga.domain.entity.Appointment;
 import com.jigmnnaga.domain.entity.AppointmentParticipant;
 import com.jigmnnaga.domain.entity.ParticipationStatus;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
@@ -22,12 +23,13 @@ public class MyAppointmentMapper {
     private final ProfileImageUrlResolver profileImageUrlResolver;
 
     public MyAppointmentResponse toMyAppointmentResponse(Appointment appointment, Long memberId,
-                                                         Map<Long, Long> unreadCounts) {
+                                                         Map<Long, Long> unreadCounts, LocalDateTime now) {
         return MyAppointmentResponse.builder()
                 .appointmentId(appointment.getId())
                 .title(appointment.getTitle())
                 .canceled(appointment.isCanceled())
                 .confirmed(appointment.isConfirmed())
+                .inProgress(appointment.isInProgress(now))
                 .confirmedDate(appointment.getConfirmedDate())
                 .confirmedTime(appointment.getConfirmedTime())
                 .confirmedLocationName(appointment.getConfirmedLocation() == null
@@ -61,7 +63,7 @@ public class MyAppointmentMapper {
     }
 
     public CalendarResponse toCalendarResponse(List<Appointment> appointments, Long memberId,
-                                               Map<Long, Long> unreadCounts) {
+                                               Map<Long, Long> unreadCounts, LocalDateTime now) {
         Map<LocalDate, List<Appointment>> appointmentsByDate = appointments.stream()
                 .collect(Collectors.groupingBy(Appointment::getConfirmedDate, TreeMap::new, Collectors.toList()));
 
@@ -70,7 +72,7 @@ public class MyAppointmentMapper {
                         .date(entry.getKey())
                         .appointments(entry.getValue().stream()
                                 .sorted(Comparator.comparing(Appointment::getConfirmedTime))
-                                .map(appointment -> toMyAppointmentResponse(appointment, memberId, unreadCounts))
+                                .map(appointment -> toMyAppointmentResponse(appointment, memberId, unreadCounts, now))
                                 .toList())
                         .build())
                 .toList();

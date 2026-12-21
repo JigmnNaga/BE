@@ -48,10 +48,12 @@ public class MemberGetUseCase {
 
         int totalCount = attended.size();
         int onTimeCount = (int) attended.stream().filter(AppointmentParticipant::arrivedOnTime).count();
+        int noShowCount = (int) attended.stream().filter(AppointmentParticipant::isNoShow).count();
         return AppointmentStatsResponse.builder()
                 .totalCount(totalCount)
                 .onTimeCount(onTimeCount)
-                .lateCount(totalCount - onTimeCount)
+                .lateCount(totalCount - onTimeCount - noShowCount)
+                .noShowCount(noShowCount)
                 .onTimeRate(totalCount == 0 ? null : percentage(onTimeCount, totalCount))
                 .build();
     }

@@ -199,6 +199,9 @@ public class AppointmentParticipant extends BaseEntity {
     }
 
     public void depart(LocalDateTime departedAt) {
+        if (departureStatus == DepartureStatus.NO_SHOW) {
+            throw new BusinessException(ErrorCode.MARKED_NO_SHOW);
+        }
         if (departureStatus == DepartureStatus.DEPARTED) {
             throw new BusinessException(ErrorCode.ALREADY_DEPARTED);
         }
@@ -218,6 +221,9 @@ public class AppointmentParticipant extends BaseEntity {
         if (departureStatus == DepartureStatus.ARRIVED) {
             throw new BusinessException(ErrorCode.ALREADY_ARRIVED);
         }
+        if (departureStatus == DepartureStatus.NO_SHOW) {
+            throw new BusinessException(ErrorCode.MARKED_NO_SHOW);
+        }
         this.departureStatus = DepartureStatus.ARRIVED;
         this.arrivedAt = arrivedAt;
     }
@@ -225,6 +231,26 @@ public class AppointmentParticipant extends BaseEntity {
     /** 도착 시각 보정 — GPS 자동 도착 후 수동 승인으로 시각만 교체할 때 사용한다. */
     public void correctArrivedAt(LocalDateTime arrivedAt) {
         this.arrivedAt = arrivedAt;
+    }
+
+    /**
+     * 약속이 끝날 때까지 도착하지 않은 참석자를 노쇼로 기록한다. 불참·무응답이거나 이미 도착했으면 바꾸지 않는다.
+     *
+     * @return 노쇼로 기록했으면 true
+     */
+    public boolean markNoShowIfNotArrived() {
+        if (status != ParticipationStatus.ACCEPTED
+                || attendanceStatus != AttendanceStatus.ATTENDING
+                || departureStatus == DepartureStatus.ARRIVED
+                || departureStatus == DepartureStatus.NO_SHOW) {
+            return false;
+        }
+        this.departureStatus = DepartureStatus.NO_SHOW;
+        return true;
+    }
+
+    public boolean isNoShow() {
+        return departureStatus == DepartureStatus.NO_SHOW;
     }
 
     public boolean arrivedOnTime() {

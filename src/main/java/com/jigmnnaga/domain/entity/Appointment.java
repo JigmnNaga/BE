@@ -200,8 +200,16 @@ public class Appointment extends BaseEntity {
         this.confirmedAt = confirmedAt;
     }
 
-    public void markCompleted(LocalDateTime completedAt) {
+    /**
+     * 약속을 완료 처리하고, 끝내 도착하지 않은 참석자를 노쇼로 기록한다.
+     *
+     * @return 노쇼로 기록된 참여자 수
+     */
+    public int markCompleted(LocalDateTime completedAt) {
         this.completedAt = completedAt;
+        return (int) participants.stream()
+                .filter(AppointmentParticipant::markNoShowIfNotArrived)
+                .count();
     }
 
     public Optional<Long> getHostMemberId() {

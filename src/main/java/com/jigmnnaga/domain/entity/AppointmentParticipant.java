@@ -222,6 +222,11 @@ public class AppointmentParticipant extends BaseEntity {
         this.arrivedAt = arrivedAt;
     }
 
+    /** 도착 시각 보정 — GPS 자동 도착 후 수동 승인으로 시각만 교체할 때 사용한다. */
+    public void correctArrivedAt(LocalDateTime arrivedAt) {
+        this.arrivedAt = arrivedAt;
+    }
+
     public boolean arrivedOnTime() {
         LocalDateTime appointmentDateTime = appointment.getConfirmedDateTime();
         return arrivedAt != null && appointmentDateTime != null

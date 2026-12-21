@@ -8,6 +8,7 @@ import com.jigmnnaga.application.event.LocationSharingEndPublisher;
 import com.jigmnnaga.domain.entity.Appointment;
 import com.jigmnnaga.domain.entity.AppointmentParticipant;
 import com.jigmnnaga.domain.entity.DepartureStatus;
+import com.jigmnnaga.domain.service.AppointmentParticipantGetService;
 import com.jigmnnaga.global.cache.ArrivalProximityCache;
 import com.jigmnnaga.global.util.GeoUtils;
 import java.time.LocalDateTime;
@@ -25,6 +26,15 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
  * <p>조건: DEPARTED 상태이며 ACCEPTED인 참여자, 반경 100m 이내 2회 연속 관측</p>
  * <p>중복 방지: Redis SETNX (5s TTL) + 트랜잭션 롤백 시 클레임 해제</p>
  * <p>브로드캐스트: 트랜잭션 커밋 후 afterCommit()에서 WebSocket 전송</p>
+ *
+ * <p><b>동시성 제어</b>: Redis SETNX 클레임 이후 participant 에 PESSIMISTIC_WRITE 잠금을 획득한 뒤
+ * 최신 상태를 재확인한다. 수동 승인(ApproveArrivalApprovalUseCase)이 먼저 커밋하여
+ * participant 가 이미 ARRIVED 상태라면 GPS 도착 처리를 생략해 arrivedAt 덮어쓰기를 방지한다.</p>
+ *
+ * <p><b>잠금 순서</b>: GPS 경로는 appointment_participant 만 잠근다.
+ * 수동 승인 경로는 arrival_approval_request → appointment_participant 순서로 잠근다.
+ * 두 경로가 공통으로 보유하는 잠금이 appointment_participant 하나뿐이므로
+ * 순환 의존이 없어 데드락 위험이 없다.</p>
  */
 @Slf4j
 @Component
@@ -38,6 +48,7 @@ public class ArrivalDetectUseCase {
     private static final String ARRIVAL_TOPIC_SUFFIX = "/arrival";
 
     private final ArrivalProximityCache arrivalProximityCache;
+    private final AppointmentParticipantGetService appointmentParticipantGetService;
     private final SimpMessagingTemplate messagingTemplate;
     private final LocationSharingEndPublisher locationSharingEndPublisher;
     private final AppointmentEventPublisher appointmentEventPublisher;
@@ -81,7 +92,26 @@ public class ArrivalDetectUseCase {
         }
 
         try {
-            participant.arrive(now); // JPA dirty checking → @Transactional 커밋 시 자동 반영
+            // SETNX 클레임 후 participant 에 PESSIMISTIC_WRITE 잠금을 걸어 최신 상태를 재확인한다.
+            // 수동 승인이 이미 커밋해 ARRIVED 상태라면 GPS 처리를 생략해 arrivedAt 덮어쓰기를 방지한다.
+            // JPA L1 캐시 동일성 보장(식별자 기반)에 의해 locked == participant이고,
+            // 잠금 쿼리 실행 시 Hibernate 가 DB 의 최신 커밋 값으로 엔티티 상태를 갱신한다.
+            AppointmentParticipant locked = appointmentParticipantGetService
+                    .findAcceptedByAppointmentIdAndMemberIdWithLock(appointmentId, memberId)
+                    .orElse(null);
+            if (locked == null) {
+                arrivalProximityCache.releaseClaim(appointmentId, memberId);
+                return false;
+            }
+            if (locked.getDepartureStatus() == DepartureStatus.ARRIVED) {
+                // 수동 승인이 먼저 완료됨 — GPS 처리를 생략해 arrivedAt 덮어쓰기를 방지한다.
+                log.debug("수동 승인 선점 — GPS 도착 처리 생략. memberId={}, appointmentId={}",
+                        memberId, appointmentId);
+                arrivalProximityCache.releaseClaim(appointmentId, memberId);
+                return true;
+            }
+
+            locked.arrive(now); // JPA dirty checking → @Transactional 커밋 시 자동 반영
             arrivalProximityCache.resetCount(appointmentId, memberId);
             locationSharingEndPublisher.publishAfterCommit(appointmentId, memberId, Reason.ARRIVED, now);
 

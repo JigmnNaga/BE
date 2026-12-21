@@ -163,6 +163,77 @@ public class AppointmentEventFactory {
         return "약속이 취소됐어요";
     }
 
+    // ── 수동 도착 확인 요청 알림 ──────────────────────────────────────────────────
+
+    public NotificationEvent arrivalApprovalRequested(Appointment appointment, String requesterNickname,
+                                                       Long approvalId, List<Long> recipientIds) {
+        return new NotificationEvent(recipientIds, appointment.getId(),
+                NotificationType.ARRIVAL_APPROVAL_REQUESTED,
+                requesterNickname + "님이 도착 확인을 요청했어요",
+                "'" + appointment.getTitle() + "' 약속에서 " + requesterNickname + "님이 도착 확인을 요청했어요.",
+                approvalId);
+    }
+
+    public NotificationEvent arrivalApproved(Appointment appointment, Long approvalId, Long requesterId) {
+        return new NotificationEvent(List.of(requesterId), appointment.getId(),
+                NotificationType.ARRIVAL_APPROVED,
+                "도착이 확인됐어요",
+                "'" + appointment.getTitle() + "' 약속에서 도착이 확인됐어요.",
+                approvalId);
+    }
+
+    public NotificationEvent arrivalRejected(Appointment appointment, Long approvalId, Long requesterId) {
+        return new NotificationEvent(List.of(requesterId), appointment.getId(),
+                NotificationType.ARRIVAL_REJECTED,
+                "도착 확인 요청이 거절됐어요",
+                "'" + appointment.getTitle() + "' 약속에서 도착 확인 요청이 거절됐어요.",
+                approvalId);
+    }
+
+    public NotificationEvent arrivalApprovalCancelled(Appointment appointment, String requesterNickname,
+                                                       Long approvalId, List<Long> recipientIds) {
+        return new NotificationEvent(recipientIds, appointment.getId(),
+                NotificationType.ARRIVAL_APPROVAL_CANCELLED,
+                requesterNickname + "님이 도착 확인 요청을 취소했어요",
+                "'" + appointment.getTitle() + "' 약속에서 " + requesterNickname + "님이 도착 확인 요청을 취소했어요.",
+                approvalId);
+    }
+
+    public NotificationEvent arrivalApprovalAutoCancelled(Appointment appointment, Long approvalId,
+                                                           Long requesterId) {
+        return new NotificationEvent(List.of(requesterId), appointment.getId(),
+                NotificationType.ARRIVAL_APPROVAL_CANCELLED,
+                "도착 확인 요청이 자동으로 취소됐어요",
+                "'" + appointment.getTitle() + "' 약속에서 승인 가능한 참여자가 없어 도착 확인 요청이 취소됐어요.",
+                approvalId);
+    }
+
+    public NotificationEvent correctionRequested(Appointment appointment, String requesterNickname,
+                                                  String targetNickname, Long approvalId,
+                                                  List<Long> recipientIds) {
+        return new NotificationEvent(recipientIds, appointment.getId(),
+                NotificationType.CORRECTION_REQUESTED,
+                requesterNickname + "님이 도착 시각 수정을 요청했어요",
+                "'" + appointment.getTitle() + "' 약속에서 " + targetNickname + "님의 도착 시각 수정을 요청했어요.",
+                approvalId);
+    }
+
+    public NotificationEvent correctionApproved(Appointment appointment, Long approvalId, Long requesterId) {
+        return new NotificationEvent(List.of(requesterId), appointment.getId(),
+                NotificationType.CORRECTION_APPROVED,
+                "도착 시각 수정이 완료됐어요",
+                "'" + appointment.getTitle() + "' 약속에서 도착 시각 수정이 완료됐어요.",
+                approvalId);
+    }
+
+    public NotificationEvent correctionRejected(Appointment appointment, Long approvalId, Long requesterId) {
+        return new NotificationEvent(List.of(requesterId), appointment.getId(),
+                NotificationType.CORRECTION_REJECTED,
+                "도착 시각 수정 요청이 거절됐어요",
+                "'" + appointment.getTitle() + "' 약속에서 도착 시각 수정 요청이 거절됐어요.",
+                approvalId);
+    }
+
     public String formatDateTime(LocalDateTime dateTime) {
         return dateTime.format(DATE_TIME_FORMATTER);
     }

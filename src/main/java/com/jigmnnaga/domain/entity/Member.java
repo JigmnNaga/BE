@@ -169,6 +169,9 @@ public class Member extends BaseEntity {
                  -> departureTimeEnabled;
             case DEPARTED, LATE_EXPECTED, ARRIVED
                  -> friendArrivalEnabled;
+            case ARRIVAL_APPROVAL_REQUESTED, ARRIVAL_APPROVED, ARRIVAL_REJECTED,
+                 ARRIVAL_APPROVAL_CANCELLED, CORRECTION_REQUESTED, CORRECTION_APPROVED, CORRECTION_REJECTED
+                 -> friendArrivalEnabled;
         };
     }
 

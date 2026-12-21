@@ -477,25 +477,23 @@ class TravelIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
-    @DisplayName("DEPARTED 상태 참여자가 도착하기를 요청하면 200을 반환한다")
+    @DisplayName("도착하기 API는 비활성화 — 도착 확인 요청 API를 사용해야 하며 400을 반환한다")
     void arriveSuccess() throws Exception {
         Member host = createMember("태양");
         CreatedAppointment appointment = confirmedAppointment(host);
         depart(appointment, host).andExpect(status().isOk());
 
         arrive(appointment, host)
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.message").value("도착했습니다."));
+                .andExpect(status().isBadRequest());
     }
 
     @Test
-    @DisplayName("도착 후 DB의 departureStatus가 ARRIVED로 저장된다")
+    @DisplayName("도착하기 API 비활성화 후 departureStatus가 ARRIVED로 변경되지 않는다")
     void arrivalSavesArrivedStatus() throws Exception {
         Member host = createMember("태양");
         CreatedAppointment appointment = confirmedAppointment(host);
         depart(appointment, host).andExpect(status().isOk());
-        arrive(appointment, host).andExpect(status().isOk());
+        arrive(appointment, host).andExpect(status().isBadRequest());
 
         DepartureStatus saved = transactionTemplate.execute(tx ->
                 appointmentParticipantRepository
@@ -503,7 +501,7 @@ class TravelIntegrationTest extends IntegrationTestSupport {
                         .orElseThrow()
                         .getDepartureStatus()
         );
-        assertThat(saved).isEqualTo(DepartureStatus.ARRIVED);
+        assertThat(saved).isEqualTo(DepartureStatus.DEPARTED);
     }
 
     @Test
@@ -570,18 +568,18 @@ class TravelIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
-    @DisplayName("이미 ARRIVED 상태에서 도착 요청을 중복하면 409를 반환한다")
+    @DisplayName("도착하기 API는 비활성화 — 반복 요청도 모두 400을 반환한다")
     void arriveDuplicate() throws Exception {
         Member host = createMember("태양");
         CreatedAppointment appointment = confirmedAppointment(host);
         depart(appointment, host).andExpect(status().isOk());
-        arrive(appointment, host).andExpect(status().isOk());
+        arrive(appointment, host).andExpect(status().isBadRequest());
 
-        arrive(appointment, host).andExpect(status().isConflict());
+        arrive(appointment, host).andExpect(status().isBadRequest());
     }
 
     @Test
-    @DisplayName("자동 도착(ARRIVED) 이후 수동 도착 요청은 409를 반환한다 (자동·수동 중복 방지)")
+    @DisplayName("GPS 도착 이후 도착하기 API 호출도 400을 반환한다 (비활성화)")
     void arriveAfterAutoArrival() throws Exception {
         Member host = createMember("태양");
         CreatedAppointment appointment = confirmedAppointment(host);
@@ -595,7 +593,7 @@ class TravelIntegrationTest extends IntegrationTestSupport {
                         })
         );
 
-        arrive(appointment, host).andExpect(status().isConflict());
+        arrive(appointment, host).andExpect(status().isBadRequest());
     }
 
     @Test
@@ -715,7 +713,13 @@ class TravelIntegrationTest extends IntegrationTestSupport {
         Member host = createMember("태양");
         CreatedAppointment appointment = confirmedAppointment(host);
         depart(appointment, host).andExpect(status().isOk());
-        arrive(appointment, host).andExpect(status().isOk());
+        // 수동 도착 API는 비활성화 — DB 직접 조작으로 ARRIVED 상태 설정
+        transactionTemplate.executeWithoutResult(tx -> {
+            var participant = appointmentParticipantRepository
+                    .findByAppointmentIdAndMemberId(appointment.id(), host.getId())
+                    .orElseThrow();
+            participant.arrive(LocalDateTime.now(ZoneId.of("Asia/Seoul")));
+        });
 
         perform(put(appointmentPath(appointment) + "/travel/departure-location"), host,
                 Map.of("name", "서울시청", "latitude", 37.5665, "longitude", 126.9780))
@@ -802,7 +806,7 @@ class TravelIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
-    @DisplayName("수동 도착 성공 시 다른 ACCEPTED+ATTENDING 참여자에게 ARRIVED 알림이 발행된다")
+    @DisplayName("도착하기 API 비활성화 — ARRIVED 알림이 발행되지 않는다")
     void arrive_manual_success_notifPublished() throws Exception {
         Member host = createMember("도착자");
         Member member = createMember("수신자");
@@ -815,16 +819,16 @@ class TravelIntegrationTest extends IntegrationTestSupport {
                     .respondAttendance(com.jigmnnaga.domain.entity.AttendanceStatus.ATTENDING);
         });
 
-        // 출발 후 도착
         depart(appointment, host).andExpect(status().isOk());
-        arrive(appointment, host).andExpect(status().isOk());
+        arrive(appointment, host).andExpect(status().isBadRequest());
 
+        // 도착하기 API 비활성화로 ARRIVED 알림이 발행되지 않아야 한다
         List<String> recipients = receivedNotifNicknames(appointment.id(), NotificationType.ARRIVED);
-        assertThat(recipients).containsExactly("수신자");
+        assertThat(recipients).isEmpty();
     }
 
     @Test
-    @DisplayName("이미 도착한 참여자가 중복 도착 요청 시 409를 반환하고 알림이 추가 발행되지 않는다")
+    @DisplayName("도착하기 API는 비활성화 — 반복 요청 모두 400이고 알림이 발행되지 않는다")
     void arrive_whenAlreadyArrived_returns409_noAdditionalNotif() throws Exception {
         Member host = createMember("도착자");
         Member member = createMember("수신자");
@@ -838,14 +842,10 @@ class TravelIntegrationTest extends IntegrationTestSupport {
         });
 
         depart(appointment, host).andExpect(status().isOk());
-        // 첫 번째 도착 성공
-        arrive(appointment, host).andExpect(status().isOk());
-        List<String> afterFirst = receivedNotifNicknames(appointment.id(), NotificationType.ARRIVED);
+        arrive(appointment, host).andExpect(status().isBadRequest());
+        arrive(appointment, host).andExpect(status().isBadRequest());
 
-        // 두 번째 도착 → 409
-        arrive(appointment, host).andExpect(status().isConflict());
-
-        List<String> afterSecond = receivedNotifNicknames(appointment.id(), NotificationType.ARRIVED);
-        assertThat(afterSecond).hasSameSizeAs(afterFirst);
+        List<String> notifications = receivedNotifNicknames(appointment.id(), NotificationType.ARRIVED);
+        assertThat(notifications).isEmpty();
     }
 }

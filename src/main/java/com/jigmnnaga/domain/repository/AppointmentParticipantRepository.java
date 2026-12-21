@@ -6,11 +6,13 @@ import com.jigmnnaga.domain.entity.AttendanceStatus;
 import com.jigmnnaga.domain.entity.DepartureStatus;
 import com.jigmnnaga.domain.entity.Member;
 import com.jigmnnaga.domain.entity.ParticipationStatus;
+import jakarta.persistence.LockModeType;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -20,6 +22,21 @@ public interface AppointmentParticipantRepository extends JpaRepository<Appointm
     Optional<AppointmentParticipant> findByAppointmentAndMember(Appointment appointment, Member member);
 
     Optional<AppointmentParticipant> findByAppointmentIdAndMemberId(Long appointmentId, Long memberId);
+
+    /**
+     * 비관적 쓰기 잠금을 걸고 단건 조회합니다.
+     *
+     * <p>도착 확인 승인 처리 시 GPS 자동 도착과 동시 수정 충돌을 직렬화하기 위해 사용합니다.
+     * 잠금 순서: arrival_approval_request → appointment_participant (일관된 순서로 데드락 방지)</p>
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM AppointmentParticipant p "
+            + "WHERE p.appointment.id = :appointmentId AND p.member.id = :memberId "
+            + "AND p.status = :status")
+    Optional<AppointmentParticipant> findByAppointmentIdAndMemberIdAndStatusWithLock(
+            @Param("appointmentId") Long appointmentId,
+            @Param("memberId") Long memberId,
+            @Param("status") ParticipationStatus status);
 
     @Query("select p.member.id from AppointmentParticipant p "
             + "where p.appointment.id = :appointmentId and p.notificationEnabled = false")

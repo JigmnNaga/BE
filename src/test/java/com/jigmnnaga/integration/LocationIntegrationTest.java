@@ -830,7 +830,7 @@ class LocationIntegrationTest extends IntegrationTestSupport {
     // ── 수동 도착 WebSocket 테스트 ────────────────────────────────────────────
 
     @Test
-    @DisplayName("수동_도착_요청_시_arrival_채널에_브로드캐스트된다")
+    @DisplayName("수동_도착_API는_비활성화되어_400을_반환하고_arrival_채널에_브로드캐스트하지_않는다")
     void 수동_도착_요청_시_arrival_채널에_브로드캐스트된다() throws Exception {
         Member host = createMember("태양");
         Member member = createMember("태희");
@@ -846,27 +846,29 @@ class LocationIntegrationTest extends IntegrationTestSupport {
         BlockingQueue<Map<?, ?>> arrivalQueue = subscribe(memberSession,
                 "/sub/appointments/" + appointment.id() + "/arrival");
 
-        // 수동 도착 요청 (REST API)
+        // 수동 도착 API는 비활성화 — 400 반환, broadcast 없음
         perform(post(appointmentPath(appointment) + "/travel/arrival"), host)
-                .andExpect(status().isOk());
+                .andExpect(status().isBadRequest());
 
-        Map<?, ?> arrivalMsg = arrivalQueue.poll(3, TimeUnit.SECONDS);
-        assertThat(arrivalMsg).isNotNull();
-        assertThat(((Number) arrivalMsg.get("memberId")).longValue()).isEqualTo(host.getId());
-        assertThat(arrivalMsg.get("arrivedAt")).isNotNull();
+        Map<?, ?> arrivalMsg = arrivalQueue.poll(2, TimeUnit.SECONDS);
+        assertThat(arrivalMsg).isNull();
     }
 
     @Test
-    @DisplayName("수동_도착_이후_자동_도착_감지는_중복_이벤트를_발송하지_않는다_회귀")
+    @DisplayName("ARRIVED_상태에서_GPS_위치_전송은_차단되어_중복_도착_이벤트가_발생하지_않는다_회귀")
     void 수동_도착_이후_자동_도착_감지는_중복_이벤트를_발송하지_않는다_회귀() throws Exception {
         Member host = createMember("태양");
         CreatedAppointment appointment = confirmedAppointment(host);
 
-        // 출발 후 수동 도착
+        // 출발 후 DB 직접 조작으로 ARRIVED 상태 설정 (수동 도착 API 비활성화)
         perform(post(appointmentPath(appointment) + "/travel/departure"), host)
                 .andExpect(status().isOk());
-        perform(post(appointmentPath(appointment) + "/travel/arrival"), host)
-                .andExpect(status().isOk());
+        transactionTemplate.executeWithoutResult(tx -> {
+            var participant = appointmentParticipantRepository
+                    .findByAppointmentIdAndMemberId(appointment.id(), host.getId())
+                    .orElseThrow();
+            participant.arrive(LocalDateTime.now(TimeZones.SEOUL));
+        });
 
         StompSession session = connect(host, new LinkedBlockingQueue<>());
         BlockingQueue<Map<?, ?>> arrivalQueue = subscribe(session,
@@ -874,7 +876,8 @@ class LocationIntegrationTest extends IntegrationTestSupport {
 
         // 이미 ARRIVED 상태이므로 위치 전송은 NOT_DEPARTED 오류 → 도착 감지 없음
         // (LocationShareUseCase에서 DEPARTED 상태 체크로 차단됨)
-        // 별도 arrival 이벤트가 발생하지 않는다
+        session.send("/pub/appointments/" + appointment.id() + "/location",
+                Map.of("latitude", 37.4979, "longitude", 127.0276));
         Map<?, ?> unexpectedArrival = arrivalQueue.poll(2, TimeUnit.SECONDS);
         assertThat(unexpectedArrival).isNull();
     }
@@ -974,11 +977,15 @@ class LocationIntegrationTest extends IntegrationTestSupport {
         StompSession memberSession = connect(member, new LinkedBlockingQueue<>());
         BlockingQueue<Map<?, ?>> endQueue = subscribe(memberSession,
                 "/sub/appointments/" + appointment.id() + "/location-end");
-        hostSession.send("/pub/appointments/" + appointment.id() + "/location",
-                Map.of("latitude", 37.51, "longitude", 127.05));
-        Thread.sleep(500);
 
-        perform(post(appointmentPath(appointment) + "/travel/arrival"), host).andExpect(status().isOk());
+        // 목적지 반경 내 첫 번째 위치 (카운트=1, 아직 미도착)
+        hostSession.send("/pub/appointments/" + appointment.id() + "/location",
+                Map.of("latitude", 37.4979, "longitude", 127.0276));
+        Thread.sleep(1200);
+
+        // 목적지 반경 내 두 번째 위치 → GPS 자동 도착 감지 (카운트=2 → ARRIVED)
+        hostSession.send("/pub/appointments/" + appointment.id() + "/location",
+                Map.of("latitude", 37.4979, "longitude", 127.0276));
 
         Map<?, ?> ended = endQueue.poll(3, TimeUnit.SECONDS);
         assertThat(ended).isNotNull();

@@ -89,6 +89,9 @@ public class EtaCalculateUseCase {
                 }
             }
 
+            log.info("ETA 갱신 memberId={} appointmentId={} travelMode={} remainingMinutes={} expectedLate={}",
+                    memberId, appointmentId, travelMode, minutes, isExpectedLate);
+
             // 5. ACCEPTED 참여자 전체에게 브로드캐스트
             messagingTemplate.convertAndSend(
                     ETA_TOPIC_PREFIX + appointmentId + ETA_TOPIC_SUFFIX,

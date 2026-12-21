@@ -16,7 +16,9 @@ import tools.jackson.databind.ObjectMapper;
 @RequiredArgsConstructor
 public class LocationCache {
 
-    private static final Duration CACHE_TTL = Duration.ofMinutes(10);
+    // 지하·버스 구간에서 위치가 한동안 안 와도 지도에 마지막 위치를 보여줄 수 있도록 넉넉히 둔다.
+    // 도착·공유 종료·약속 종료 시에는 LocationSharingEndPublisher가 바로 지운다.
+    private static final Duration CACHE_TTL = Duration.ofHours(2);
     private static final String KEY_PREFIX = "location:appointment:";
 
     private final RedisTemplate<String, String> redisTemplate;

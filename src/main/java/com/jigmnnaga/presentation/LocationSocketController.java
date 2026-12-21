@@ -8,14 +8,18 @@ import com.jigmnnaga.global.response.CommonResponse;
 import jakarta.validation.Valid;
 import java.security.Principal;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.messaging.handler.annotation.DestinationVariable;
+import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.messaging.handler.annotation.MessageExceptionHandler;
 import org.springframework.messaging.handler.annotation.MessageMapping;
 import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.messaging.handler.annotation.support.MethodArgumentNotValidException;
+import org.springframework.messaging.simp.SimpMessageHeaderAccessor;
 import org.springframework.messaging.simp.annotation.SendToUser;
 import org.springframework.stereotype.Controller;
 
+@Slf4j
 @Controller
 @RequiredArgsConstructor
 public class LocationSocketController {
@@ -33,13 +37,26 @@ public class LocationSocketController {
 
     @MessageExceptionHandler(BusinessException.class)
     @SendToUser("/queue/errors")
-    public CommonResponse<Void> handleBusinessException(BusinessException e) {
+    public CommonResponse<Void> handleBusinessException(
+            BusinessException e,
+            Principal principal,
+            @Header(name = SimpMessageHeaderAccessor.DESTINATION_HEADER, required = false) String destination
+    ) {
+        // 앱으로만 가던 거부 사유를 서버에도 남겨, 마커가 안 뜰 때 "안 올라온 것"과 "서버가 거부한 것"을 구분한다.
+        log.info("위치 업데이트 거부 code={} memberId={} destination={}",
+                e.getErrorCode(), principal != null ? principal.getName() : null, destination);
         return CommonResponse.fail(e.getErrorCode());
     }
 
     @MessageExceptionHandler(MethodArgumentNotValidException.class)
     @SendToUser("/queue/errors")
-    public CommonResponse<Void> handleInvalidMessage(MethodArgumentNotValidException e) {
+    public CommonResponse<Void> handleInvalidMessage(
+            MethodArgumentNotValidException e,
+            Principal principal,
+            @Header(name = SimpMessageHeaderAccessor.DESTINATION_HEADER, required = false) String destination
+    ) {
+        log.info("위치 업데이트 거부 code={} memberId={} destination={}",
+                ErrorCode.INVALID_INPUT_VALUE, principal != null ? principal.getName() : null, destination);
         return CommonResponse.fail(ErrorCode.INVALID_INPUT_VALUE);
     }
 }

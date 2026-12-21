@@ -81,6 +81,8 @@ public class ArrivalDetectUseCase {
         }
 
         long count = arrivalProximityCache.incrementCount(appointmentId, memberId);
+        log.info("도착 반경 진입 memberId={} appointmentId={} distanceMeters={} count={}",
+                memberId, appointmentId, Math.round(distance), count);
         if (count < REQUIRED_CONSECUTIVE_COUNT) {
             return false;
         }
@@ -112,6 +114,7 @@ public class ArrivalDetectUseCase {
             }
 
             locked.arrive(now); // JPA dirty checking → @Transactional 커밋 시 자동 반영
+            log.info("자동 도착 처리 memberId={} appointmentId={} arrivedAt={}", memberId, appointmentId, now);
             arrivalProximityCache.resetCount(appointmentId, memberId);
             locationSharingEndPublisher.publishAfterCommit(appointmentId, memberId, Reason.ARRIVED, now);
 

@@ -7,7 +7,7 @@ import lombok.Builder;
 
 @Builder
 public record LocationSnapshotResponse(
-        @Schema(description = "지금 지도에 표시할 참여자 (출발했고, 위치 공유 중이며, 최근 10분 안에 위치를 보낸 참여자. 나 포함)")
+        @Schema(description = "지금 지도에 표시할 참여자 (출발했고 위치 공유 중이며 위치를 한 번이라도 보낸 참여자. 나 포함. 오래된 위치도 마지막 위치로 포함되니 updatedAt으로 경과 시간을 표시)")
         List<MemberLocationResponse> members
 ) {
 

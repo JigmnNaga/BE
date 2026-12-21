@@ -14,15 +14,19 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+@Slf4j
 @Component
 @RequiredArgsConstructor
 public class LocationShareUseCase {
 
     private static final Duration THROTTLE_INTERVAL = Duration.ofSeconds(1);
+    /** 이 시간 이상 위치가 끊겼다가 다시 오면 수신 재개로 기록한다 (지하·터널 구간 추적용). */
+    private static final Duration RESUME_LOG_GAP = Duration.ofMinutes(1);
     private static final String LOCATION_TOPIC_PREFIX = "/sub/appointments/";
     private static final String LOCATION_TOPIC_SUFFIX = "/location";
 
@@ -63,6 +67,7 @@ public class LocationShareUseCase {
         if (lastUpdated.isPresent() && Duration.between(lastUpdated.get(), now).compareTo(THROTTLE_INTERVAL) < 0) {
             throw new BusinessException(ErrorCode.LOCATION_UPDATE_TOO_FREQUENT);
         }
+        logReceipt(memberId, appointmentId, lastUpdated, now);
 
         double latitude = request.latitude().doubleValue();
         double longitude = request.longitude().doubleValue();
@@ -79,6 +84,18 @@ public class LocationShareUseCase {
         if (!arrived) {
             etaCalculateUseCase.calculateAndBroadcast(memberId, appointmentId, latitude, longitude,
                     me.getTravelMode(), appointment, now);
+        }
+    }
+
+    private void logReceipt(Long memberId, Long appointmentId, Optional<LocalDateTime> lastUpdated, LocalDateTime now) {
+        if (lastUpdated.isEmpty()) {
+            log.info("위치 수신 시작 memberId={} appointmentId={}", memberId, appointmentId);
+            return;
+        }
+        Duration gap = Duration.between(lastUpdated.get(), now);
+        if (gap.compareTo(RESUME_LOG_GAP) >= 0) {
+            log.info("위치 수신 재개 memberId={} appointmentId={} gapSeconds={}",
+                    memberId, appointmentId, gap.toSeconds());
         }
     }
 }

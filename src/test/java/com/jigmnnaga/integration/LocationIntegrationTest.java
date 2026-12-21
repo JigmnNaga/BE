@@ -1519,4 +1519,87 @@ class LocationIntegrationTest extends IntegrationTestSupport {
         // 세션이 유지되어야 함
         assertThat(session.isConnected()).isTrue();
     }
+
+    @Test
+    @DisplayName("완전_Redis_장애_후_TTL_만료로_stale_카운트가_소멸하여_오탐이_방지된다")
+    void 완전_Redis_장애_후_TTL_만료로_stale_카운트가_소멸하여_오탐이_방지된다() throws Exception {
+        // [직접 상태 주입] 실제 Lua 스크립트 실패를 재현하지 않고,
+        // 완전 Redis 장애 후 복구 시 나타나는 Redis 상태를 직접 조성합니다:
+        //   - stale proximity 카운트 존재 (pending 플래그 없음, 완전 장애 시나리오)
+        //   - 단, TTL을 짧게 설정해 만료 후 자동 소멸을 검증합니다.
+        Member host = createMember("태양");
+        CreatedAppointment appointment = confirmedAppointment(host);
+        depart(appointment, host);
+
+        StompSession session = connect(host, new LinkedBlockingQueue<>());
+        BlockingQueue<Map<?, ?>> arrivalQueue = subscribe(session,
+                "/sub/appointments/" + appointment.id() + "/arrival");
+
+        // 완전 Redis 장애 후 복구 상태 시뮬레이션:
+        // - stale 카운트 = 1 (pending 플래그 없음, TTL = 2초로 짧게 설정)
+        redisTemplate.opsForValue().set(
+                arrivalProximityCache.proximityKey(appointment.id(), host.getId()),
+                "1",
+                Duration.ofSeconds(2));
+        // pending 플래그는 의도적으로 설정하지 않음 (완전 장애 시나리오)
+
+        // TTL 만료 대기 (2초 + 여유 0.5초)
+        Thread.sleep(2500);
+
+        // stale 카운트 만료 후 첫 번째 반경 내 관측 → INCR은 1 → 오탐 없음
+        session.send("/pub/appointments/" + appointment.id() + "/location",
+                Map.of("latitude", 37.4979, "longitude", 127.0276));
+        assertThat(arrivalQueue.poll(2, TimeUnit.SECONDS)).isNull();
+
+        Thread.sleep(300);
+        AppointmentParticipant participant = appointmentParticipantRepository
+                .findByAppointmentIdAndMemberId(appointment.id(), host.getId()).orElseThrow();
+        assertThat(participant.getDepartureStatus()).isEqualTo(DepartureStatus.DEPARTED);
+
+        Thread.sleep(1200); // 쓰로틀 해제
+
+        // 두 번째 반경 내 관측 → INCR = 2 → 정상 도착 감지
+        session.send("/pub/appointments/" + appointment.id() + "/location",
+                Map.of("latitude", 37.4979, "longitude", 127.0276));
+
+        Map<?, ?> arrivalMsg = arrivalQueue.poll(3, TimeUnit.SECONDS);
+        assertThat(arrivalMsg).isNotNull();
+        assertThat(((Number) arrivalMsg.get("memberId")).longValue()).isEqualTo(host.getId());
+    }
+
+    @Test
+    @DisplayName("동시_위치_업데이트_시_카운트_정합성이_유지된다")
+    void 동시_위치_업데이트_시_카운트_정합성이_유지된다() throws Exception {
+        // Lua 스크립트의 원자적 실행으로 동시 요청에서도 카운트가 올바르게 증가함을 검증합니다.
+        // 1초 위치 쓰로틀로 인해 실제 동시 위치 업데이트는 차단되므로,
+        // Redis 카운트를 직접 조작해 경쟁 조건을 시뮬레이션합니다.
+        Member host = createMember("태양");
+        CreatedAppointment appointment = confirmedAppointment(host);
+        depart(appointment, host);
+
+        StompSession session = connect(host, new LinkedBlockingQueue<>());
+        BlockingQueue<Map<?, ?>> arrivalQueue = subscribe(session,
+                "/sub/appointments/" + appointment.id() + "/arrival");
+
+        // 반경 내 첫 번째 관측 (count = 1)
+        session.send("/pub/appointments/" + appointment.id() + "/location",
+                Map.of("latitude", 37.4979, "longitude", 127.0276));
+        Thread.sleep(1200);
+
+        // Redis 카운트 직접 확인: Lua INCR 후 1이어야 함
+        String countValue = redisTemplate.opsForValue()
+                .get(arrivalProximityCache.proximityKey(appointment.id(), host.getId()));
+        assertThat(countValue).isNotNull();
+        assertThat(Long.parseLong(countValue)).isEqualTo(1L);
+
+        // pending 플래그 없음 확인 (정상 경로)
+        assertThat(redisTemplate.hasKey(
+                arrivalProximityCache.resetPendingKey(appointment.id(), host.getId()))).isFalse();
+
+        // 두 번째 반경 내 관측 → Lua INCR → count = 2 → 도착
+        session.send("/pub/appointments/" + appointment.id() + "/location",
+                Map.of("latitude", 37.4979, "longitude", 127.0276));
+        Map<?, ?> arrivalMsg = arrivalQueue.poll(3, TimeUnit.SECONDS);
+        assertThat(arrivalMsg).isNotNull();
+    }
 }

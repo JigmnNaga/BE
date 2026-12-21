@@ -25,6 +25,7 @@ class ArrivalProximityCacheTest {
     void cleanUp() {
         redisTemplate.delete(arrivalProximityCache.proximityKey(appointmentId, memberId));
         redisTemplate.delete(arrivalProximityCache.claimedKey(appointmentId, memberId));
+        redisTemplate.delete(arrivalProximityCache.resetPendingKey(appointmentId, memberId));
     }
 
     @Test
@@ -85,6 +86,6 @@ class ArrivalProximityCacheTest {
         arrivalProximityCache.incrementCount(appointmentId, memberId);
         Long ttl = redisTemplate.getExpire(arrivalProximityCache.proximityKey(appointmentId, memberId));
         assertThat(ttl).isNotNull().isPositive();
-        assertThat(ttl).isLessThanOrEqualTo(600L); // 10분 = 600초
+        assertThat(ttl).isLessThanOrEqualTo((long) ArrivalProximityCache.PROXIMITY_TTL_SECONDS);
     }
 }

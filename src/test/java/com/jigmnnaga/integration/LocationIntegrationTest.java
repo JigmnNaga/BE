@@ -33,6 +33,7 @@ import java.lang.reflect.Type;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.time.LocalTime;
 import java.util.List;
 import java.util.Map;
@@ -1081,7 +1082,8 @@ class LocationIntegrationTest extends IntegrationTestSupport {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.members.length()").value(1))
                 .andExpect(jsonPath("$.data.members[0].memberId").value(stale.getId()))
-                .andExpect(jsonPath("$.data.members[0].updatedAt").value(staleAt.toString()));
+                .andExpect(jsonPath("$.data.members[0].updatedAt").value(
+                        staleAt.format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss"))));
     }
 
     @Test

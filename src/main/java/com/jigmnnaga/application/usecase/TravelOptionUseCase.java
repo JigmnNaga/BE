@@ -39,6 +39,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 @RequiredArgsConstructor
 public class TravelOptionUseCase {
 
+    private static final int MAX_TRANSIT_CANDIDATES_PER_MODE = 3;
     private static final String BUS_ROUTE_TYPE = "BUS";
     private static final String SUBWAY_ROUTE_TYPE = "SUBWAY";
     private static final String BUS_AND_SUBWAY_ROUTE_TYPE = "BUS_AND_SUBWAY";
@@ -55,32 +56,50 @@ public class TravelOptionUseCase {
 
     @Transactional(readOnly = true)
     public TravelOptionsResponse getTravelOptions(Long memberId, Long appointmentId, double latitude, double longitude) {
+        return getTravelOptions(memberId, appointmentId, latitude, longitude, false);
+    }
+
+    @Transactional(readOnly = true)
+    public TravelOptionsResponse getTravelOptions(Long memberId, Long appointmentId, double latitude, double longitude,
+                                                  boolean includeAlternatives) {
         AppointmentParticipant me = getTravelableParticipant(memberId, appointmentId);
-        return calculateTravelOptions(me, latitude, longitude);
+        return calculateTravelOptions(me, latitude, longitude, includeAlternatives);
     }
 
     @Transactional(readOnly = true)
     public TravelOptionsResponse getEstimatedTravelTime(Long memberId, Long appointmentId) {
+        return getEstimatedTravelTime(memberId, appointmentId, false);
+    }
+
+    @Transactional(readOnly = true)
+    public TravelOptionsResponse getEstimatedTravelTime(Long memberId, Long appointmentId, boolean includeAlternatives) {
         AppointmentParticipant me = getTravelableParticipant(memberId, appointmentId);
         BigDecimal depLatitude = me.getDepartureLatitude();
         BigDecimal depLongitude = me.getDepartureLongitude();
         if (depLatitude == null || depLongitude == null) {
             throw new BusinessException(ErrorCode.DEPARTURE_LOCATION_NOT_REGISTERED);
         }
-        return calculateTravelOptions(me, depLatitude.doubleValue(), depLongitude.doubleValue());
+        return calculateTravelOptions(me, depLatitude.doubleValue(), depLongitude.doubleValue(), includeAlternatives);
     }
 
-    private TravelOptionsResponse calculateTravelOptions(AppointmentParticipant me, double latitude, double longitude) {
+    private TravelOptionsResponse calculateTravelOptions(AppointmentParticipant me, double latitude, double longitude,
+                                                          boolean includeAlternatives) {
         Appointment appointment = me.getAppointment();
         LocalDateTime now = LocalDateTime.now(TimeZones.SEOUL);
 
         List<TravelOptionResponse> options = new ArrayList<>();
         List<TransitRouteResponse.RouteResponse> transitRoutes = findTransitRoutes(appointment, latitude, longitude);
-        fastestRoute(transitRoutes, BUS_ROUTE_TYPE)
-                .ifPresent(route -> options.add(travelOptionMapper.fromTransitRoute(TravelMode.BUS, route, now)));
-        fastestRoute(transitRoutes, SUBWAY_ROUTE_TYPE)
-                .or(() -> fastestRoute(transitRoutes, BUS_AND_SUBWAY_ROUTE_TYPE))
-                .ifPresent(route -> options.add(travelOptionMapper.fromTransitRoute(TravelMode.SUBWAY, route, now)));
+        if (includeAlternatives) {
+            appendTransitCandidates(options, transitRoutes, TravelMode.BUS, List.of(BUS_ROUTE_TYPE), now);
+            appendTransitCandidates(options, transitRoutes, TravelMode.SUBWAY,
+                    List.of(SUBWAY_ROUTE_TYPE, BUS_AND_SUBWAY_ROUTE_TYPE), now);
+        } else {
+            fastestRoute(transitRoutes, BUS_ROUTE_TYPE)
+                    .ifPresent(route -> options.add(travelOptionMapper.fromTransitRoute(TravelMode.BUS, route, now)));
+            fastestRoute(transitRoutes, SUBWAY_ROUTE_TYPE)
+                    .or(() -> fastestRoute(transitRoutes, BUS_AND_SUBWAY_ROUTE_TYPE))
+                    .ifPresent(route -> options.add(travelOptionMapper.fromTransitRoute(TravelMode.SUBWAY, route, now)));
+        }
         kakaoMobilityApiClient.getCarRoute(longitude, latitude,
                         appointment.getDestinationLongitude(), appointment.getDestinationLatitude())
                 .ifPresent(route -> options.add(travelOptionMapper.fromCarRoute(route, now)));
@@ -162,6 +181,18 @@ public class TravelOptionUseCase {
             log.warn("대중교통 경로를 조회하지 못해 버스·지하철 후보를 제외합니다. reason={}", e.getErrorCode());
             return List.of();
         }
+    }
+
+    private void appendTransitCandidates(List<TravelOptionResponse> options,
+                                         List<TransitRouteResponse.RouteResponse> routes, TravelMode mode,
+                                         List<String> types, LocalDateTime now) {
+        routes.stream()
+                .filter(route -> route.type() != null && types.contains(route.type()))
+                .distinct()
+                .sorted(Comparator.comparingInt(TransitRouteResponse.RouteResponse::totalTime))
+                .limit(MAX_TRANSIT_CANDIDATES_PER_MODE)
+                .map(route -> travelOptionMapper.fromTransitRoute(mode, route, now))
+                .forEach(options::add);
     }
 
     private Optional<TransitRouteResponse.RouteResponse> fastestRoute(List<TransitRouteResponse.RouteResponse> routes,

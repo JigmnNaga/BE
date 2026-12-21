@@ -153,6 +153,75 @@ class TravelIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
+    @DisplayName("복수 경로 조회는 이동수단별 최대 3개를 소요 시간순으로 반환하며 기존 응답은 유지한다")
+    void travelOptionsWithAlternatives() throws Exception {
+        Member host = createMember("태양");
+        CreatedAppointment appointment = confirmedAppointment(host);
+        givenTransitRoutes(
+                transitRoute("BUS", 1800, List.<String[]>of(new String[]{"BUS", "1800", "360"})),
+                transitRoute("BUS", 1200, List.<String[]>of(new String[]{"BUS", "1200", "341"})),
+                transitRoute("BUS", 1500, List.<String[]>of(new String[]{"BUS", "1500", "350"})),
+                transitRoute("BUS", 1320, List.<String[]>of(new String[]{"BUS", "1320", "342"})),
+                transitRoute("BUS", 1200, List.<String[]>of(new String[]{"BUS", "1200", "341"})),
+                transitRoute("SUBWAY", 1800, List.<String[]>of(new String[]{"SUBWAY", "1800", "2호선"})),
+                transitRoute("BUS_AND_SUBWAY", 1440, List.of(new String[]{"BUS", "600", "3314"},
+                        new String[]{"SUBWAY", "840", "2호선"})),
+                transitRoute("SUBWAY", 1560, List.<String[]>of(new String[]{"SUBWAY", "1560", "3호선"})));
+        givenTaxiRoute(900);
+
+        perform(get(appointmentPath(appointment) + "/travel/options")
+                        .param("latitude", String.valueOf(latitude))
+                        .param("longitude", String.valueOf(longitude))
+                        .param("includeAlternatives", "true"), host)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.options.length()").value(7))
+                .andExpect(jsonPath("$.data.options[0].mode").value("BUS"))
+                .andExpect(jsonPath("$.data.options[0].durationMinutes").value(20))
+                .andExpect(jsonPath("$.data.options[1].durationMinutes").value(22))
+                .andExpect(jsonPath("$.data.options[2].durationMinutes").value(25))
+                .andExpect(jsonPath("$.data.options[1].steps[0].name").value("342"))
+                .andExpect(jsonPath("$.data.options[1].path.length()").value(2))
+                .andExpect(jsonPath("$.data.options[3].mode").value("SUBWAY"))
+                .andExpect(jsonPath("$.data.options[3].durationMinutes").value(24))
+                .andExpect(jsonPath("$.data.options[3].steps[0].type").value("BUS"))
+                .andExpect(jsonPath("$.data.options[3].steps[1].type").value("SUBWAY"))
+                .andExpect(jsonPath("$.data.options[4].durationMinutes").value(26))
+                .andExpect(jsonPath("$.data.options[5].durationMinutes").value(30))
+                .andExpect(jsonPath("$.data.options[6].mode").value("TAXI"));
+
+        getOptions(appointment, host)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.options.length()").value(3))
+                .andExpect(jsonPath("$.data.options[0].durationMinutes").value(20))
+                .andExpect(jsonPath("$.data.options[1].mode").value("SUBWAY"))
+                .andExpect(jsonPath("$.data.options[1].durationMinutes").value(26))
+                .andExpect(jsonPath("$.data.options[2].mode").value("TAXI"));
+    }
+
+    @Test
+    @DisplayName("등록된 출발 위치 기준 예상 이동시간도 복수 경로를 조회할 수 있다")
+    void estimatedTravelTimeWithAlternatives() throws Exception {
+        Member host = createMember("태양");
+        CreatedAppointment appointment = confirmedAppointment(host);
+        perform(put(appointmentPath(appointment) + "/travel/departure-location"), host,
+                Map.of("name", "우리집", "latitude", latitude, "longitude", longitude));
+        givenTransitRoutes(
+                transitRoute("BUS", 1800, List.<String[]>of(new String[]{"BUS", "1800", "360"})),
+                transitRoute("BUS", 1200, List.<String[]>of(new String[]{"BUS", "1200", "341"})));
+        givenTaxiRoute(900);
+
+        perform(get(appointmentPath(appointment) + "/travel/estimated-time")
+                        .param("includeAlternatives", "true"), host)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.options.length()").value(3))
+                .andExpect(jsonPath("$.data.options[0].mode").value("BUS"))
+                .andExpect(jsonPath("$.data.options[0].durationMinutes").value(20))
+                .andExpect(jsonPath("$.data.options[1].mode").value("BUS"))
+                .andExpect(jsonPath("$.data.options[1].durationMinutes").value(30))
+                .andExpect(jsonPath("$.data.options[2].mode").value("TAXI"));
+    }
+
+    @Test
     @DisplayName("대중교통 경로 조회가 실패해도 택시 후보는 반환한다")
     void partialOptionsWhenTransitFails() throws Exception {
         Member host = createMember("태양");

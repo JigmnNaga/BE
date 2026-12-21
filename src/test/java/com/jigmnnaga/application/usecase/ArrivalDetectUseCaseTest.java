@@ -195,6 +195,22 @@ class ArrivalDetectUseCaseTest {
         }
     }
 
+    @Test
+    @DisplayName("반경_외_카운트_초기화_실패해도_false를_반환하고_incrementCount는_호출하지_않는다")
+    void 반경_외_카운트_초기화_실패해도_false를_반환하고_incrementCount는_호출하지_않는다() {
+        AppointmentParticipant participant = mockParticipant(DepartureStatus.DEPARTED);
+        double farLat = 37.5024;
+        double farLon = 127.0276;
+        when(arrivalProximityCache.resetCount(APPOINTMENT_ID, MEMBER_ID)).thenReturn(false);
+
+        boolean result = useCase.detectAndArrive(participant, APPOINTMENT_ID, farLat, farLon,
+                LocalDateTime.now());
+
+        assertThat(result).isFalse();
+        verify(arrivalProximityCache).resetCount(APPOINTMENT_ID, MEMBER_ID);
+        verify(arrivalProximityCache, never()).incrementCount(anyLong(), anyLong());
+    }
+
     // ── 헬퍼 ─────────────────────────────────────────────────────────────────
 
     /** ARRIVED 상태 — 조기 반환하므로 member/appointment 스텁 불필요 */

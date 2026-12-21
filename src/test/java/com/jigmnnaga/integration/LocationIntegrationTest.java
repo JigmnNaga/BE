@@ -38,6 +38,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import org.awaitility.Awaitility;
@@ -53,7 +56,9 @@ import org.springframework.messaging.simp.stomp.StompFrameHandler;
 import org.springframework.messaging.simp.stomp.StompHeaders;
 import org.springframework.messaging.simp.stomp.StompSession;
 import org.springframework.messaging.simp.stomp.StompSessionHandlerAdapter;
+import com.jigmnnaga.application.usecase.LocationShareUseCase;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
@@ -82,6 +87,9 @@ class LocationIntegrationTest extends IntegrationTestSupport {
     @Autowired
     private ArrivalProximityCache arrivalProximityCache;
 
+    @MockitoSpyBean
+    private LocationShareUseCase locationShareUseCaseSpy;
+
     @Autowired
     private AppointmentRepository appointmentRepository;
 
@@ -106,10 +114,12 @@ class LocationIntegrationTest extends IntegrationTestSupport {
         deleteKeysByPattern("lateness:*");
         deleteKeysByPattern("location:appointment:*");
         deleteKeysByPattern("arrival:proximity:*");
+        deleteKeysByPattern("arrival:proximity:reset-pending:*");
         deleteKeysByPattern("arrival:claimed:*");
         // 이전 테스트의 지연된 비동기 호출이 @BeforeEach 중 실행되었을 수 있으므로
         // mock 호출 기록을 명시적으로 초기화합니다.
         Mockito.clearInvocations(kakaoMobilityApiClient);
+        Mockito.reset(locationShareUseCaseSpy);
     }
 
     private void deleteKeysByPattern(String pattern) {
@@ -1300,6 +1310,180 @@ class LocationIntegrationTest extends IntegrationTestSupport {
         assertThat(cachedLocation(appointment, host)).isNotNull();
         assertThat(cachedLocation(appointment, member1)).isNotNull();
         assertThat(cachedLocation(appointment, member2)).isNotNull();
+    }
+
+    @Test
+    @DisplayName("3명이_동시에_위치를_전송하면_모든_참여자가_메시지를_수신한다")
+    void 세명이_동시에_위치를_전송하면_모든_참여자가_메시지를_수신한다() throws Exception {
+        Member host = createMember("태양");
+        Member member1 = createMember("태희");
+        Member member2 = createMember("지민");
+        CreatedAppointment appointment = confirmedAppointment(host);
+        accept(appointment, member1);
+        accept(appointment, member2);
+        depart(appointment, host);
+        depart(appointment, member1);
+        depart(appointment, member2);
+
+        StompSession hostSession = connect(host, new LinkedBlockingQueue<>());
+        StompSession member1Session = connect(member1, new LinkedBlockingQueue<>());
+        StompSession member2Session = connect(member2, new LinkedBlockingQueue<>());
+
+        String locationTopic = "/sub/appointments/" + appointment.id() + "/location";
+        BlockingQueue<Map<?, ?>> hostQueue = subscribe(hostSession, locationTopic);
+        BlockingQueue<Map<?, ?>> member1Queue = subscribe(member1Session, locationTopic);
+        BlockingQueue<Map<?, ?>> member2Queue = subscribe(member2Session, locationTopic);
+
+        // 목적지(37.4979, 127.0276)에서 약 1.5km 떨어진 반경 외 위치 (도착 감지 방지)
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch doneLatch = new CountDownLatch(3);
+        ExecutorService executor = Executors.newFixedThreadPool(3);
+
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                hostSession.send("/pub/appointments/" + appointment.id() + "/location",
+                        Map.of("latitude", 37.5100, "longitude", 127.0400));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                doneLatch.countDown();
+            }
+        });
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                member1Session.send("/pub/appointments/" + appointment.id() + "/location",
+                        Map.of("latitude", 37.5101, "longitude", 127.0401));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                doneLatch.countDown();
+            }
+        });
+        executor.submit(() -> {
+            try {
+                startLatch.await();
+                member2Session.send("/pub/appointments/" + appointment.id() + "/location",
+                        Map.of("latitude", 37.5102, "longitude", 127.0402));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } finally {
+                doneLatch.countDown();
+            }
+        });
+
+        startLatch.countDown(); // 3개 스레드 동시 출발
+        doneLatch.await(5, TimeUnit.SECONDS);
+        executor.shutdown();
+
+        // 3명의 위치를 모두 수신할 때까지 최대 5초 대기
+        List<Map<?, ?>> hostReceived = new java.util.ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            Map<?, ?> msg = hostQueue.poll(5, TimeUnit.SECONDS);
+            if (msg != null) hostReceived.add(msg);
+        }
+        assertThat(hostReceived).hasSize(3);
+        assertThat(hostReceived.stream()
+                .map(m -> ((Number) m.get("memberId")).longValue())
+                .toList())
+                .containsExactlyInAnyOrder(host.getId(), member1.getId(), member2.getId());
+
+        // 3명 Redis 캐시 저장 확인
+        Awaitility.await().atMost(Duration.ofSeconds(3))
+                .until(() -> cachedLocation(appointment, host) != null
+                        && cachedLocation(appointment, member1) != null
+                        && cachedLocation(appointment, member2) != null);
+    }
+
+    @Test
+    @DisplayName("예기치_않은_서버_예외_발생_시_INTERNAL_SERVER_ERROR를_수신하고_세션이_유지된다")
+    void 예기치_않은_서버_예외_발생_시_INTERNAL_SERVER_ERROR를_수신하고_세션이_유지된다() throws Exception {
+        Member host = createMember("태양");
+        CreatedAppointment appointment = confirmedAppointment(host);
+        depart(appointment, host);
+
+        // LocationShareUseCase.updateLocation()이 RuntimeException을 던지도록 설정
+        org.mockito.Mockito.doThrow(new RuntimeException("예상치 못한 오류 시뮬레이션"))
+                .when(locationShareUseCaseSpy)
+                .updateLocation(org.mockito.ArgumentMatchers.anyLong(),
+                        org.mockito.ArgumentMatchers.anyLong(),
+                        org.mockito.ArgumentMatchers.any());
+
+        StompSession session = connect(host, new LinkedBlockingQueue<>());
+        BlockingQueue<Map<?, ?>> errorQueue = subscribe(session, "/user/queue/errors");
+
+        session.send("/pub/appointments/" + appointment.id() + "/location",
+                Map.of("latitude", 37.4979, "longitude", 127.0276));
+
+        // INTERNAL_SERVER_ERROR 수신 확인
+        Map<?, ?> error = errorQueue.poll(3, TimeUnit.SECONDS);
+        assertThat(error).isNotNull();
+        assertThat(error.get("code")).isEqualTo("INTERNAL_SERVER_ERROR");
+        assertThat(error.get("success")).isEqualTo(false);
+
+        // 세션 유지 확인
+        assertThat(session.isConnected()).isTrue();
+
+        // spy 초기화 후 BusinessException 처리는 여전히 정상 동작함을 확인
+        Mockito.reset(locationShareUseCaseSpy);
+        Thread.sleep(1200); // throttle 해제
+        BlockingQueue<Map<?, ?>> locationQueue = subscribe(session,
+                "/sub/appointments/" + appointment.id() + "/location");
+        session.send("/pub/appointments/" + appointment.id() + "/location",
+                Map.of("latitude", 37.4979, "longitude", 127.0276));
+        Map<?, ?> locationMsg = locationQueue.poll(3, TimeUnit.SECONDS);
+        assertThat(locationMsg).isNotNull();
+        assertThat(session.isConnected()).isTrue();
+    }
+
+    @Test
+    @DisplayName("도착_감지_Redis_초기화_실패_시_오탐_없고_복구_후_정상_도착_감지된다")
+    void 도착_감지_Redis_초기화_실패_시_오탐_없고_복구_후_정상_도착_감지된다() throws Exception {
+        Member host = createMember("태양");
+        CreatedAppointment appointment = confirmedAppointment(host);
+        depart(appointment, host);
+
+        StompSession session = connect(host, new LinkedBlockingQueue<>());
+        BlockingQueue<Map<?, ?>> arrivalQueue = subscribe(session,
+                "/sub/appointments/" + appointment.id() + "/arrival");
+
+        // 1. 반경 내 1회 관측 → Redis count = 1
+        session.send("/pub/appointments/" + appointment.id() + "/location",
+                Map.of("latitude", 37.4979, "longitude", 127.0276));
+        Thread.sleep(1200); // 쓰로틀 해제
+
+        // 2. Redis 초기화 실패 시뮬레이션:
+        //    - proximity 카운트를 1로 설정 (stale 상태 유지)
+        //    - 초기화 대기 플래그 삽입 (resetCount() 실패 시 설정되는 플래그 모방)
+        redisTemplate.opsForValue().set(
+                arrivalProximityCache.proximityKey(appointment.id(), host.getId()), "1");
+        redisTemplate.opsForValue().set(
+                arrivalProximityCache.resetPendingKey(appointment.id(), host.getId()), "1",
+                Duration.ofMinutes(10));
+
+        // 3. 재진입: incrementCount()가 초기화 대기 플래그를 감지 →
+        //    SET "0"으로 복구 → INCR = 1 → 오탐 없음
+        session.send("/pub/appointments/" + appointment.id() + "/location",
+                Map.of("latitude", 37.4979, "longitude", 127.0276));
+
+        // 오탐 없음 검증
+        assertThat(arrivalQueue.poll(2, TimeUnit.SECONDS)).isNull();
+        Thread.sleep(300);
+        AppointmentParticipant participant = appointmentParticipantRepository
+                .findByAppointmentIdAndMemberId(appointment.id(), host.getId()).orElseThrow();
+        assertThat(participant.getDepartureStatus()).isEqualTo(DepartureStatus.DEPARTED);
+
+        Thread.sleep(1200); // 쓰로틀 해제
+
+        // 4. Redis 복구 후 (초기화 대기 플래그가 incrementCount에서 클리어됨)
+        //    반경 내 1회 더 → 연속 2회 완성 → 도착 감지
+        session.send("/pub/appointments/" + appointment.id() + "/location",
+                Map.of("latitude", 37.4979, "longitude", 127.0276));
+
+        Map<?, ?> arrivalMsg = arrivalQueue.poll(3, TimeUnit.SECONDS);
+        assertThat(arrivalMsg).isNotNull();
+        assertThat(((Number) arrivalMsg.get("memberId")).longValue()).isEqualTo(host.getId());
     }
 
     @Test

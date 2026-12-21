@@ -59,4 +59,15 @@ public class LocationSocketController {
                 ErrorCode.INVALID_INPUT_VALUE, principal != null ? principal.getName() : null, destination);
         return CommonResponse.fail(ErrorCode.INVALID_INPUT_VALUE);
     }
+
+    /**
+     * BusinessException, MethodArgumentNotValidException 외의 예상치 못한 예외를 처리합니다.
+     * STOMP ERROR 프레임 전송 및 세션 끊김을 방지하고 클라이언트에 에러 메시지를 전달합니다.
+     */
+    @MessageExceptionHandler(Exception.class)
+    @SendToUser("/queue/errors")
+    public CommonResponse<Void> handleUnexpectedException(Exception e) {
+        log.warn("WebSocket 메시지 처리 중 예상치 못한 오류: {}", e.getMessage(), e);
+        return CommonResponse.fail(ErrorCode.INTERNAL_SERVER_ERROR);
+    }
 }

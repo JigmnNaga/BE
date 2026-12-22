@@ -11,6 +11,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.jigmnnaga.application.dto.response.EtaBroadcastResponse;
+import com.jigmnnaga.application.dto.response.TransitRouteResponse;
 import com.jigmnnaga.application.dto.response.kakao.KakaoCarRouteResponse;
 import com.jigmnnaga.domain.entity.Appointment;
 import com.jigmnnaga.domain.entity.TravelMode;
@@ -237,6 +238,68 @@ class EtaCalculateUseCaseTest {
         EtaBroadcastResponse response = captor.getValue();
         assertThat(response.expectedLatenessMinutes()).isEqualTo(0);
         assertThat(response.isExpectedLate()).isFalse();
+    }
+
+    @Test
+    @DisplayName("버스 경로가 없으면 택시 ETA로 대체하지 않는다")
+    void busEtaDoesNotSilentlyFallbackToTaxi() {
+        Appointment appointment = mockAppointment(127.0, 37.5);
+        when(etaCache.tryAcquireCalculation(100L, 1L)).thenReturn(true);
+        when(transitRouteGetUseCase.getRoutes(any()))
+                .thenReturn(new TransitRouteResponse(1, List.of(
+                        new TransitRouteResponse.RouteResponse("SUBWAY", 4000, 300, 0, List.of()))));
+
+        useCase.calculateAndBroadcast(1L, 100L, 37.49, 127.02, TravelMode.BUS, appointment,
+                LocalDateTime.of(2026, 12, 22, 16, 0));
+
+        verify(kakaoMobilityApiClient, never()).getCarRoute(
+                anyDouble(), anyDouble(), anyDouble(), anyDouble());
+        verify(etaCache, never()).putIfNewer(anyLong(), anyLong(), any(), anyInt(), any());
+        verify(messagingTemplate, never()).convertAndSend(any(String.class), any(EtaBroadcastResponse.class));
+    }
+
+    @Test
+    @DisplayName("지하철 ETA는 지하철 단독과 혼합 경로 중 더 빠른 쪽을 선택한다")
+    void subwayEtaChoosesFastestIncludingMixedRoute() {
+        Appointment appointment = mockAppointment(127.0, 37.5);
+        when(etaCache.tryAcquireCalculation(100L, 1L)).thenReturn(true);
+        when(etaCache.putIfNewer(anyLong(), anyLong(), any(), anyInt(), any())).thenReturn(true);
+        when(transitRouteGetUseCase.getRoutes(any()))
+                .thenReturn(new TransitRouteResponse(2, List.of(
+                        new TransitRouteResponse.RouteResponse("SUBWAY", 9000, 1200, 0, List.of()),
+                        new TransitRouteResponse.RouteResponse("BUS_AND_SUBWAY", 8500, 540, 1, List.of()))));
+
+        LocalDateTime now = LocalDateTime.of(2026, 12, 22, 16, 0);
+        useCase.calculateAndBroadcast(1L, 100L, 37.49, 127.02, TravelMode.SUBWAY, appointment, now);
+
+        ArgumentCaptor<EtaBroadcastResponse> captor = ArgumentCaptor.forClass(EtaBroadcastResponse.class);
+        verify(messagingTemplate).convertAndSend(eq("/sub/appointments/100/eta"), captor.capture());
+        assertThat(captor.getValue().remainingMinutes()).isEqualTo(9);
+        assertThat(captor.getValue().estimatedArrivalTime()).isEqualTo(now.plusMinutes(9));
+        verify(kakaoMobilityApiClient, never()).getCarRoute(
+                anyDouble(), anyDouble(), anyDouble(), anyDouble());
+    }
+
+    @Test
+    @DisplayName("버스 ETA는 지하철 혼합이 아닌 버스 경로의 최단 소요시간으로 계산한다")
+    void busEtaUsesFastestBusRoute() {
+        Appointment appointment = mockAppointment(127.0, 37.5);
+        when(etaCache.tryAcquireCalculation(100L, 1L)).thenReturn(true);
+        when(etaCache.putIfNewer(anyLong(), anyLong(), any(), anyInt(), any())).thenReturn(true);
+        when(transitRouteGetUseCase.getRoutes(any()))
+                .thenReturn(new TransitRouteResponse(3, List.of(
+                        new TransitRouteResponse.RouteResponse("BUS", 9000, 1080, 0, List.of()),
+                        new TransitRouteResponse.RouteResponse("BUS", 8000, 660, 0, List.of()),
+                        new TransitRouteResponse.RouteResponse("BUS_AND_SUBWAY", 7500, 300, 1, List.of()))));
+
+        LocalDateTime now = LocalDateTime.of(2026, 12, 22, 16, 0);
+        useCase.calculateAndBroadcast(1L, 100L, 37.49, 127.02, TravelMode.BUS, appointment, now);
+
+        ArgumentCaptor<EtaBroadcastResponse> captor = ArgumentCaptor.forClass(EtaBroadcastResponse.class);
+        verify(messagingTemplate).convertAndSend(eq("/sub/appointments/100/eta"), captor.capture());
+        assertThat(captor.getValue().remainingMinutes()).isEqualTo(11);
+        verify(kakaoMobilityApiClient, never()).getCarRoute(
+                anyDouble(), anyDouble(), anyDouble(), anyDouble());
     }
 
     // ── 헬퍼 메서드 ─────────────────────────────────────────────────────────

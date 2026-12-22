@@ -1061,6 +1061,53 @@ class LocationIntegrationTest extends IntegrationTestSupport {
     }
 
     @Test
+    @DisplayName("오래된 위치는 유지하되 2분 넘게 갱신되지 않은 ETA와 지각 예상은 노출하지 않는다")
+    void locationSnapshotHidesStaleEtaButKeepsLocation() throws Exception {
+        Member host = createMember("태양");
+        Member stale = createMember("오래됨");
+        CreatedAppointment appointment = confirmedAppointment(host);
+        accept(appointment, stale);
+        depart(appointment, stale);
+
+        LocalDateTime staleAt = LocalDateTime.now(TimeZones.SEOUL).minusMinutes(5);
+        locationCache.put(appointment.id(), stale.getId(), 37.5, 127.0, DepartureStatus.DEPARTED, staleAt);
+        assertThat(etaCache.putIfNewer(appointment.id(), stale.getId(),
+                staleAt.plusMinutes(3), 3, staleAt)).isTrue();
+
+        perform(get(appointmentPath(appointment) + "/locations"), host)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.members.length()").value(1))
+                .andExpect(jsonPath("$.data.members[0].memberId").value(stale.getId()))
+                .andExpect(jsonPath("$.data.members[0].updatedAt").isNotEmpty())
+                .andExpect(jsonPath("$.data.members[0].remainingMinutes").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.data.members[0].estimatedArrivalTime").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.data.members[0].calculatedAt").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.data.members[0].isExpectedLate").value(org.hamcrest.Matchers.nullValue()));
+    }
+
+    @Test
+    @DisplayName("최신 ETA의 남은 시간은 저장 당시의 고정 값이 아닌 예상 도착 시각 기준으로 조회한다")
+    void locationSnapshotRecalculatesRemainingMinutes() throws Exception {
+        Member host = createMember("태양");
+        Member moving = createMember("이동중");
+        CreatedAppointment appointment = confirmedAppointment(host);
+        accept(appointment, moving);
+        depart(appointment, moving);
+
+        LocalDateTime now = LocalDateTime.now(TimeZones.SEOUL);
+        locationCache.put(appointment.id(), moving.getId(), 37.5, 127.0, DepartureStatus.DEPARTED, now);
+        // 저장 당시의 숫자가 오래되더라도 예상 도착 시각과 현재 시간에 맞게 재계산해야 한다.
+        assertThat(etaCache.putIfNewer(appointment.id(), moving.getId(),
+                now.plusMinutes(3), 15, now)).isTrue();
+
+        perform(get(appointmentPath(appointment) + "/locations"), host)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.members[0].remainingMinutes").value(3))
+                .andExpect(jsonPath("$.data.members[0].estimatedArrivalTime").isNotEmpty())
+                .andExpect(jsonPath("$.data.members[0].calculatedAt").isNotEmpty());
+    }
+
+    @Test
     @DisplayName("10분 넘게 위치가 안 온 참여자도 마지막 위치를 updatedAt과 함께 내려주고, 위치 공유를 종료한 참여자는 빠진다")
     void locationSnapshotKeepsStaleLocationButExcludesStoppedMembers() throws Exception {
         Member host = createMember("태양");

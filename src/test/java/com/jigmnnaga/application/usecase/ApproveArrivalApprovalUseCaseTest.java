@@ -27,6 +27,7 @@ import com.jigmnnaga.domain.entity.DepartureStatus;
 import com.jigmnnaga.domain.entity.Member;
 import com.jigmnnaga.domain.service.AppointmentParticipantGetService;
 import com.jigmnnaga.domain.service.ArrivalApprovalRequestGetService;
+import com.jigmnnaga.global.util.TimeZones;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -73,8 +74,8 @@ class ApproveArrivalApprovalUseCaseTest {
     @Test
     @DisplayName("ARRIVAL 승인 성공 시 requester.arrive() 호출, 위치공유 종료, 채팅·알림 이벤트 발행")
     void approve_arrival_success_callsArriveAndPublishesEvents() {
-        LocalDateTime requestedAt = LocalDateTime.now().minusMinutes(5);
-        LocalDateTime arrivedAt = LocalDateTime.now().minusMinutes(3);
+        LocalDateTime requestedAt = LocalDateTime.now(TimeZones.SEOUL).minusMinutes(5);
+        LocalDateTime arrivedAt = LocalDateTime.now(TimeZones.SEOUL).minusMinutes(3);
 
         // 모킹 객체 사전 조립
         Member requesterMember = member(REQUESTER_ID, "요청자");
@@ -112,8 +113,8 @@ class ApproveArrivalApprovalUseCaseTest {
     @Test
     @DisplayName("ARRIVAL 승인 시 알림 수신자 목록에서 승인자는 제외된다")
     void approve_arrival_notificationExcludesApprover() {
-        LocalDateTime requestedAt = LocalDateTime.now().minusMinutes(5);
-        LocalDateTime arrivedAt = LocalDateTime.now().minusMinutes(3);
+        LocalDateTime requestedAt = LocalDateTime.now(TimeZones.SEOUL).minusMinutes(5);
+        LocalDateTime arrivedAt = LocalDateTime.now(TimeZones.SEOUL).minusMinutes(3);
         Long thirdMemberId = 3L;
 
         Member requesterMember = member(REQUESTER_ID, "요청자");
@@ -155,9 +156,9 @@ class ApproveArrivalApprovalUseCaseTest {
     @Test
     @DisplayName("GPS가 먼저 도착 처리한 경우 recordGpsArrivedAt() 후 correctArrivedAt() 호출")
     void approve_arrival_gpsPreempted_correctsArrivedAt() {
-        LocalDateTime requestedAt = LocalDateTime.now().minusMinutes(5);
-        LocalDateTime arrivedAt = LocalDateTime.now().minusMinutes(3);
-        LocalDateTime gpsArrivedAt = LocalDateTime.now().minusMinutes(1);
+        LocalDateTime requestedAt = LocalDateTime.now(TimeZones.SEOUL).minusMinutes(5);
+        LocalDateTime arrivedAt = LocalDateTime.now(TimeZones.SEOUL).minusMinutes(3);
+        LocalDateTime gpsArrivedAt = LocalDateTime.now(TimeZones.SEOUL).minusMinutes(1);
 
         Member requesterMember = member(REQUESTER_ID, "요청자");
         Member approverMember = member(APPROVER_ID, "승인자");
@@ -199,7 +200,7 @@ class ApproveArrivalApprovalUseCaseTest {
         Member approverMember = member(APPROVER_ID, "승인자");
         Appointment appointment = appointment();
         ArrivalApprovalRequest approvalRequest = pendingRequest(
-                ArrivalApprovalType.ARRIVAL, appointment, requesterMember, LocalDateTime.now().minusMinutes(5));
+                ArrivalApprovalType.ARRIVAL, appointment, requesterMember, LocalDateTime.now(TimeZones.SEOUL).minusMinutes(5));
         AppointmentParticipant approverParticipant = participant(approverMember);
 
         stubApprovalRequest(approvalRequest);
@@ -219,7 +220,7 @@ class ApproveArrivalApprovalUseCaseTest {
         Member approverMember = member(APPROVER_ID, "승인자");
         Appointment appointment = appointment();
         ArrivalApprovalRequest approvalRequest = pendingRequest(
-                ArrivalApprovalType.ARRIVAL, appointment, requesterMember, LocalDateTime.now().minusMinutes(5));
+                ArrivalApprovalType.ARRIVAL, appointment, requesterMember, LocalDateTime.now(TimeZones.SEOUL).minusMinutes(5));
         AppointmentParticipant approverParticipant = participant(approverMember);
 
         stubApprovalRequest(approvalRequest);
@@ -227,7 +228,7 @@ class ApproveArrivalApprovalUseCaseTest {
 
         assertThatThrownBy(() ->
                 useCase.approve(APPROVER_ID, APPOINTMENT_ID, APPROVAL_ID,
-                        new ApproveArrivalApprovalRequest(LocalDateTime.now().plusMinutes(5))))
+                        new ApproveArrivalApprovalRequest(LocalDateTime.now(TimeZones.SEOUL).plusMinutes(5))))
                 .isInstanceOf(BusinessException.class)
                 .hasFieldOrPropertyWithValue("errorCode", ErrorCode.INVALID_ARRIVED_AT_RANGE);
     }
@@ -238,13 +239,13 @@ class ApproveArrivalApprovalUseCaseTest {
         Member requesterMember = member(REQUESTER_ID, "요청자");
         Appointment appointment = appointment();
         ArrivalApprovalRequest approvalRequest = pendingRequest(
-                ArrivalApprovalType.ARRIVAL, appointment, requesterMember, LocalDateTime.now().minusMinutes(5));
+                ArrivalApprovalType.ARRIVAL, appointment, requesterMember, LocalDateTime.now(TimeZones.SEOUL).minusMinutes(5));
 
         stubApprovalRequest(approvalRequest);
 
         assertThatThrownBy(() ->
                 useCase.approve(REQUESTER_ID, APPOINTMENT_ID, APPROVAL_ID,
-                        new ApproveArrivalApprovalRequest(LocalDateTime.now().minusMinutes(2))))
+                        new ApproveArrivalApprovalRequest(LocalDateTime.now(TimeZones.SEOUL).minusMinutes(2))))
                 .isInstanceOf(BusinessException.class)
                 .hasFieldOrPropertyWithValue("errorCode", ErrorCode.ARRIVAL_APPROVAL_REQUESTER_CANNOT_APPROVE);
     }
@@ -264,7 +265,7 @@ class ApproveArrivalApprovalUseCaseTest {
 
         assertThatThrownBy(() ->
                 useCase.approve(APPROVER_ID, APPOINTMENT_ID, APPROVAL_ID,
-                        new ApproveArrivalApprovalRequest(LocalDateTime.now().minusMinutes(2))))
+                        new ApproveArrivalApprovalRequest(LocalDateTime.now(TimeZones.SEOUL).minusMinutes(2))))
                 .isInstanceOf(BusinessException.class)
                 .hasFieldOrPropertyWithValue("errorCode", ErrorCode.ARRIVAL_APPROVAL_NOT_PENDING);
     }
@@ -277,7 +278,7 @@ class ApproveArrivalApprovalUseCaseTest {
 
         assertThatThrownBy(() ->
                 useCase.approve(APPROVER_ID, APPOINTMENT_ID, APPROVAL_ID,
-                        new ApproveArrivalApprovalRequest(LocalDateTime.now().minusMinutes(2))))
+                        new ApproveArrivalApprovalRequest(LocalDateTime.now(TimeZones.SEOUL).minusMinutes(2))))
                 .isInstanceOf(BusinessException.class)
                 .hasFieldOrPropertyWithValue("errorCode", ErrorCode.ARRIVAL_APPROVAL_NOT_FOUND);
     }
@@ -288,7 +289,7 @@ class ApproveArrivalApprovalUseCaseTest {
     @DisplayName("CORRECTION 승인 성공 시 targetParticipant.correctArrivedAt() 호출 및 이벤트 발행")
     void approve_correction_success_callsCorrectArrivedAtAndPublishesEvents() {
         Long targetMemberId = 5L;
-        LocalDateTime proposedArrivedAt = LocalDateTime.now().minusMinutes(10);
+        LocalDateTime proposedArrivedAt = LocalDateTime.now(TimeZones.SEOUL).minusMinutes(10);
 
         Member requesterMember = member(REQUESTER_ID, "요청자");
         Member approverMember = member(APPROVER_ID, "승인자");
@@ -325,7 +326,7 @@ class ApproveArrivalApprovalUseCaseTest {
     @DisplayName("CORRECTION 승인 시 알림 수신자 목록에서 승인자는 제외된다")
     void approve_correction_notificationExcludesApprover() {
         Long targetMemberId = 5L;
-        LocalDateTime proposedArrivedAt = LocalDateTime.now().minusMinutes(10);
+        LocalDateTime proposedArrivedAt = LocalDateTime.now(TimeZones.SEOUL).minusMinutes(10);
 
         Member requesterMember = member(REQUESTER_ID, "요청자");
         Member approverMember = member(APPROVER_ID, "승인자");

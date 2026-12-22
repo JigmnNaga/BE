@@ -10,10 +10,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.jigmnnaga.domain.entity.ArrivalApprovalStatus;
 import com.jigmnnaga.domain.entity.ArrivalApprovalType;
+import com.jigmnnaga.domain.entity.ChatMessageType;
 import com.jigmnnaga.domain.entity.DepartureStatus;
 import com.jigmnnaga.domain.entity.Member;
+import com.jigmnnaga.domain.entity.NotificationType;
 import com.jigmnnaga.domain.repository.AppointmentParticipantRepository;
 import com.jigmnnaga.domain.repository.ArrivalApprovalRequestRepository;
+import com.jigmnnaga.domain.repository.ChatMessageRepository;
+import com.jigmnnaga.domain.repository.NotificationRepository;
 import com.jigmnnaga.support.IntegrationTestSupport;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -37,6 +41,12 @@ class ArrivalApprovalIntegrationTest extends IntegrationTestSupport {
 
     @Autowired
     private AppointmentParticipantRepository appointmentParticipantRepository;
+
+    @Autowired
+    private ChatMessageRepository chatMessageRepository;
+
+    @Autowired
+    private NotificationRepository notificationRepository;
 
     private static final String BASE_PATH_SUFFIX = "/arrival-approvals";
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
@@ -573,5 +583,107 @@ class ArrivalApprovalIntegrationTest extends IntegrationTestSupport {
         perform(post(appointmentPath(appointment) + BASE_PATH_SUFFIX), null,
                 Map.of("type", "ARRIVAL"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    // ── 승인 결과 안내 (채팅 시스템 메시지·알림) ────────────────────────────────
+
+    @Test
+    @DisplayName("ARRIVAL 승인 시 채팅 시스템 메시지가 DB에 저장된다")
+    void approveArrival_arrival_systemMessageSavedToDb() throws Exception {
+        Member host = createMember("도착자");
+        Member approver = createMember("승인자");
+        CreatedAppointment appointment = confirmedAppointment(host);
+        accept(appointment, approver);
+        depart(appointment, host);
+
+        Long approvalId = createApprovalAndGetId(appointment, host, ArrivalApprovalType.ARRIVAL);
+        LocalDateTime arrivedAt = LocalDateTime.now(SEOUL).minusMinutes(2).withNano(0);
+
+        approveRequest(appointment, approver, approvalId, arrivedAt)
+                .andExpect(status().isOk());
+
+        boolean systemMessageSaved = transactionTemplate.execute(tx ->
+                chatMessageRepository.findAll().stream()
+                        .anyMatch(msg ->
+                                msg.getAppointment().getId().equals(appointment.id())
+                                && msg.getType() == ChatMessageType.SYSTEM
+                                && msg.getContent().contains("승인자")
+                                && msg.getContent().contains("도착자")
+                                && msg.getContent().contains("도착")
+                        )
+        );
+        assertThat(systemMessageSaved).isTrue();
+    }
+
+    @Test
+    @DisplayName("ARRIVAL 승인 시 모든 참여자(승인자 제외)에게 알림이 생성된다")
+    void approveArrival_arrival_notificationSentToAllParticipantsExceptApprover() throws Exception {
+        Member host = createMember("도착자");
+        Member approver = createMember("승인자");
+        Member third = createMember("참여자3");
+        CreatedAppointment appointment = confirmedAppointment(host);
+        accept(appointment, approver);
+        accept(appointment, third);
+        depart(appointment, host);
+
+        Long approvalId = createApprovalAndGetId(appointment, host, ArrivalApprovalType.ARRIVAL);
+        LocalDateTime arrivedAt = LocalDateTime.now(SEOUL).minusMinutes(2).withNano(0);
+
+        approveRequest(appointment, approver, approvalId, arrivedAt)
+                .andExpect(status().isOk());
+
+        // 도착자와 third에게는 ARRIVAL_APPROVED 알림이 있어야 한다
+        boolean hostNotified = transactionTemplate.execute(tx ->
+                notificationRepository.findAll().stream()
+                        .anyMatch(n -> n.getMember().getId().equals(host.getId())
+                                && n.getType() == NotificationType.ARRIVAL_APPROVED
+                                && Long.valueOf(appointment.id()).equals(n.getAppointmentId()))
+        );
+        boolean thirdNotified = transactionTemplate.execute(tx ->
+                notificationRepository.findAll().stream()
+                        .anyMatch(n -> n.getMember().getId().equals(third.getId())
+                                && n.getType() == NotificationType.ARRIVAL_APPROVED
+                                && Long.valueOf(appointment.id()).equals(n.getAppointmentId()))
+        );
+        // 승인자에게는 알림 없음
+        boolean approverNotified = transactionTemplate.execute(tx ->
+                notificationRepository.findAll().stream()
+                        .anyMatch(n -> n.getMember().getId().equals(approver.getId())
+                                && n.getType() == NotificationType.ARRIVAL_APPROVED
+                                && Long.valueOf(appointment.id()).equals(n.getAppointmentId()))
+        );
+
+        assertThat(hostNotified).isTrue();
+        assertThat(thirdNotified).isTrue();
+        assertThat(approverNotified).isFalse();
+    }
+
+    @Test
+    @DisplayName("CORRECTION 승인 시 채팅 시스템 메시지가 DB에 저장된다")
+    void approveArrival_correction_systemMessageSavedToDb() throws Exception {
+        Member host = createMember("도착자");
+        Member approver = createMember("승인자");
+        CreatedAppointment appointment = confirmedTodayAppointment(host);
+        accept(appointment, approver);
+        depart(appointment, host);
+        arrive(appointment, host);
+
+        LocalDateTime proposed = LocalDateTime.now(SEOUL).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
+        Long approvalId = createCorrectionAndGetId(appointment, host, host.getId(), proposed);
+
+        approveRequest(appointment, approver, approvalId, null)
+                .andExpect(status().isOk());
+
+        boolean systemMessageSaved = transactionTemplate.execute(tx ->
+                chatMessageRepository.findAll().stream()
+                        .anyMatch(msg ->
+                                msg.getAppointment().getId().equals(appointment.id())
+                                && msg.getType() == ChatMessageType.SYSTEM
+                                && msg.getContent().contains("승인자")
+                                && msg.getContent().contains("도착자")
+                                && msg.getContent().contains("도착 시각 수정")
+                        )
+        );
+        assertThat(systemMessageSaved).isTrue();
     }
 }

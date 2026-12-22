@@ -107,11 +107,9 @@ public class EtaCalculateUseCase {
         // null이면 TAXI 기본 사용 (가장 안정적으로 경로 제공)
         TravelMode mode = travelMode != null ? travelMode : TravelMode.TAXI;
         return switch (mode) {
-            case BUS, SUBWAY -> {
-                // 대중교통 조회 실패 시 자동차 경로로 폴백
-                OptionalInt transit = calculateTransitDuration(latitude, longitude, mode, appointment);
-                yield transit.isPresent() ? transit : calculateCarDuration(latitude, longitude, appointment);
-            }
+            // 대중교통 경로를 구할 수 없다고 해서 택시 경로로 대체하면
+            // 선택한 이동수단과 다른 ETA·지각 예측을 표시하게 된다.
+            case BUS, SUBWAY -> calculateTransitDuration(latitude, longitude, mode, appointment);
             case TAXI -> calculateCarDuration(latitude, longitude, appointment);
         };
     }
@@ -125,14 +123,19 @@ public class EtaCalculateUseCase {
             ).routes();
             Optional<TransitRouteResponse.RouteResponse> fastest = switch (mode) {
                 case BUS -> fastestRoute(routes, BUS_ROUTE_TYPE);
-                case SUBWAY -> fastestRoute(routes, SUBWAY_ROUTE_TYPE)
-                        .or(() -> fastestRoute(routes, BUS_AND_SUBWAY_ROUTE_TYPE));
+                // 지하철 단독과 버스+지하철 혼합 중 실제 가장 짧은 경로를 고른다.
+                case SUBWAY -> routes.stream()
+                        .filter(r -> SUBWAY_ROUTE_TYPE.equals(r.type())
+                                || BUS_AND_SUBWAY_ROUTE_TYPE.equals(r.type()))
+                        .min(Comparator.comparingInt(TransitRouteResponse.RouteResponse::totalTime));
                 default -> Optional.empty();
             };
-            return fastest.map(r -> OptionalInt.of(toMinutes(r.totalTime())))
+            return fastest
+                    .filter(r -> r.totalTime() > 0)
+                    .map(r -> OptionalInt.of(toMinutes(r.totalTime())))
                     .orElse(OptionalInt.empty());
         } catch (BusinessException e) {
-            log.warn("대중교통 ETA 계산 실패: {}", e.getErrorCode());
+            log.warn("대중교통 ETA 계산 실패. mode={} errorCode={}", mode, e.getErrorCode());
             return OptionalInt.empty();
         }
     }

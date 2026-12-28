@@ -16,6 +16,7 @@ import com.jigmnnaga.application.exception.ErrorCode;
 import com.jigmnnaga.application.mapper.TravelOptionMapper;
 import com.jigmnnaga.domain.entity.Appointment;
 import com.jigmnnaga.domain.entity.AppointmentParticipant;
+import com.jigmnnaga.domain.entity.AttendanceStatus;
 import com.jigmnnaga.domain.entity.TravelMode;
 import com.jigmnnaga.domain.service.AppointmentParticipantGetService;
 import com.jigmnnaga.global.client.kakao.KakaoMobilityApiClient;
@@ -121,7 +122,12 @@ public class TravelOptionUseCase {
     public void depart(Long memberId, Long appointmentId) {
         AppointmentParticipant me = getTravelableParticipant(memberId, appointmentId);
         LocalDateTime departedAt = LocalDateTime.now(TimeZones.SEOUL);
+        AttendanceStatus attendanceBeforeDeparture = me.getAttendanceStatus();
         me.depart(departedAt);
+        if (attendanceBeforeDeparture != AttendanceStatus.ATTENDING) {
+            log.info("출발로 참석 처리 memberId={} appointmentId={} before={}",
+                    memberId, appointmentId, attendanceBeforeDeparture);
+        }
 
         // 상태 전이 성공 후 다른 ACCEPTED + ATTENDING 참여자에게 출발 알림 발송
         // me.depart()가 예외를 던지면 아래 코드에 도달하지 않으므로 중복 발송 없음

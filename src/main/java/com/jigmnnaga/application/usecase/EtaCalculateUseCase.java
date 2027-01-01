@@ -54,13 +54,16 @@ public class EtaCalculateUseCase {
         try {
             // 1. 쓰로틀: 30초 이내 중복 계산 방지 (원자적 SETNX)
             if (!etaCache.tryAcquireCalculation(appointmentId, memberId)) {
+                log.debug("ETA 계산 건너뜀: 30초 쓰로틀. memberId={} appointmentId={} calculatedAt={}",
+                        memberId, appointmentId, now);
                 return;
             }
 
             // 2. ETA 계산: 이동수단 기반 경로 API 호출
             OptionalInt durationMinutes = calculateDurationMinutes(latitude, longitude, travelMode, appointment);
             if (durationMinutes.isEmpty()) {
-                log.warn("ETA 계산 불가 — 경로 조회 실패. memberId={}, appointmentId={}", memberId, appointmentId);
+                log.warn("ETA 계산 불가 — 경로 조회 실패. memberId={} appointmentId={} travelMode={} calculatedAt={}",
+                        memberId, appointmentId, travelMode == null ? TravelMode.TAXI : travelMode, now);
                 return;
             }
 
@@ -89,16 +92,19 @@ public class EtaCalculateUseCase {
                 }
             }
 
-            log.info("ETA 갱신 memberId={} appointmentId={} travelMode={} remainingMinutes={} expectedLate={}",
-                    memberId, appointmentId, travelMode, minutes, isExpectedLate);
-
             // 5. ACCEPTED 참여자 전체에게 브로드캐스트
-            messagingTemplate.convertAndSend(
-                    ETA_TOPIC_PREFIX + appointmentId + ETA_TOPIC_SUFFIX,
-                    new EtaBroadcastResponse(memberId, eta, minutes, now, expectedLatenessMinutes, isExpectedLate));
+            String topic = ETA_TOPIC_PREFIX + appointmentId + ETA_TOPIC_SUFFIX;
+            EtaBroadcastResponse response = new EtaBroadcastResponse(
+                    memberId, eta, minutes, now, expectedLatenessMinutes, isExpectedLate);
+            messagingTemplate.convertAndSend(topic, response);
+            // convertAndSend 성공 후 실제 발행한 값 기록 (클라이언트 수신 성공을 의미하지는 않음)
+            log.info("ETA 갱신 memberId={} appointmentId={} travelMode={} remainingMinutes={} expectedLate={} topic={} calculatedAt={} estimatedArrivalTime={} expectedLatenessMinutes={} sendStatus=PUBLISHED",
+                    response.memberId(), appointmentId, travelMode == null ? TravelMode.TAXI : travelMode,
+                    response.remainingMinutes(), response.isExpectedLate(), topic, response.calculatedAt(),
+                    response.estimatedArrivalTime(), response.expectedLatenessMinutes());
         } catch (Exception e) {
-            log.warn("ETA 계산 중 예기치 않은 오류 발생 memberId={}, appointmentId={}: {}",
-                    memberId, appointmentId, e.getMessage());
+            log.warn("ETA 계산 또는 전송 중 오류 발생 memberId={} appointmentId={} calculatedAt={} errorType={}",
+                    memberId, appointmentId, now, e.getClass().getSimpleName());
         }
     }
 

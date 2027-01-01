@@ -62,10 +62,12 @@ public class EtaCache {
         String field = String.valueOf(memberId);
         try {
             Object rawValue = redisTemplate.opsForHash().get(key, field);
+            Map<?, ?> existing = rawValue == null ? Map.of() : objectMapper.readValue(rawValue.toString(), Map.class);
             if (rawValue != null) {
-                Map<?, ?> existing = objectMapper.readValue(rawValue.toString(), Map.class);
                 String existingStr = (String) existing.get("calculatedAt");
                 if (existingStr != null && !LocalDateTime.parse(existingStr).isBefore(calculatedAt)) {
+                    log.debug("ETA 저장 건너뜀: 기존 계산 시각이 같거나 더 최신. memberId={} appointmentId={} calculatedAt={} existingCalculatedAt={}",
+                            memberId, appointmentId, calculatedAt, existingStr);
                     return false; // 기존 항목이 같거나 더 최신
                 }
             }
@@ -76,9 +78,13 @@ public class EtaCache {
             );
             redisTemplate.opsForHash().put(key, field, objectMapper.writeValueAsString(entry));
             redisTemplate.expire(key, RESULT_TTL);
+            log.info("ETA 캐시 갱신 memberId={} appointmentId={} previousCalculatedAt={} previousRemainingMinutes={} previousEstimatedArrivalTime={} calculatedAt={} remainingMinutes={} estimatedArrivalTime={}",
+                    memberId, appointmentId, existing.get("calculatedAt"), existing.get("remainingMinutes"),
+                    existing.get("estimatedArrivalTime"), calculatedAt, remainingMinutes, estimatedArrivalTime);
             return true;
         } catch (Exception e) {
-            log.warn("ETA 캐시 저장 실패: {}", e.getMessage());
+            log.warn("ETA 캐시 저장 실패 memberId={} appointmentId={} calculatedAt={} errorType={}",
+                    memberId, appointmentId, calculatedAt, e.getClass().getSimpleName());
             return false;
         }
     }

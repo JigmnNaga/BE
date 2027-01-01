@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -359,7 +360,76 @@ class TravelIntegrationTest extends IntegrationTestSupport {
 
         depart(appointment, host).andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.message").value("출발했습니다."));
+                .andExpect(jsonPath("$.message").value("출발했습니다."))
+                .andExpect(jsonPath("$.data").isEmpty());
+        verify(kakaoMobilityApiClient, never()).getCarRoute(anyDouble(), anyDouble(), anyDouble(), anyDouble());
+        verify(kakaoTransitApiClient, never()).getRoutes(anyDouble(), anyDouble(), anyDouble(), anyDouble());
+    }
+
+    @Test
+    @DisplayName("현재 좌표로 택시 예상 소요 시간과 서버 계산 시각을 응답한다 (이동수단 미선택)")
+    void departWithCurrentCoordinates() throws Exception {
+        Member host = createMember("태양");
+        CreatedAppointment appointment = confirmedAppointment(host);
+        givenTaxiRoute(601);
+
+        JsonNode result = data(perform(post(appointmentPath(appointment) + "/travel/departure"), host,
+                Map.of("latitude", latitude, "longitude", longitude)).andExpect(status().isOk()));
+        assertThat(result.get("durationMinutes").asInt()).isEqualTo(11);
+        LocalDateTime calculatedAt = LocalDateTime.parse(result.get("calculatedAt").asString());
+        assertThat(LocalDateTime.parse(result.get("estimatedArrivalTime").asString()))
+                .isEqualTo(calculatedAt.plusMinutes(11));
+        verify(kakaoMobilityApiClient).getCarRoute(eq(longitude), eq(latitude), eq(127.0276), eq(37.4979));
+    }
+
+    @Test
+    @DisplayName("선택된 버스 이동수단의 현재 위치 기준 최단 경로를 계산하고 기존 선택 시간과 구분한다")
+    void departUsesSelectedBusRoute() throws Exception {
+        Member host = createMember("태양");
+        CreatedAppointment appointment = confirmedAppointment(host);
+        perform(put(appointmentPath(appointment) + "/travel/mode"), host,
+                Map.of("mode", "BUS", "durationMinutes", 40)).andExpect(status().isOk());
+        givenTransitRoutes(
+                transitRoute("BUS", 1200, List.of(new String[]{"WALKING", "300"}, new String[]{"BUS", "900", "360"})),
+                transitRoute("BUS", 601, List.of(new String[]{"WALKING", "300"}, new String[]{"BUS", "301", "341"})),
+                transitRoute("BUS_AND_SUBWAY", 300, List.of(new String[]{"SUBWAY", "150", "2호선"}, new String[]{"BUS", "150", "360"})));
+
+        perform(post(appointmentPath(appointment) + "/travel/departure"), host,
+                Map.of("latitude", latitude, "longitude", longitude))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.durationMinutes").value(11));
+        verify(kakaoTransitApiClient).getRoutes(eq(longitude), eq(latitude), eq(127.0276), eq(37.4979));
+        verify(kakaoMobilityApiClient, never()).getCarRoute(anyDouble(), anyDouble(), anyDouble(), anyDouble());
+    }
+
+    @Test
+    @DisplayName("잘못된 현재 좌표는 출발 상태를 변경하지 않는다")
+    void departRejectsInvalidCoordinates() throws Exception {
+        Member host = createMember("태양");
+        CreatedAppointment appointment = confirmedAppointment(host);
+        String path = appointmentPath(appointment) + "/travel/departure";
+        perform(post(path), host, Map.of("latitude", 91, "longitude", longitude)).andExpect(status().isBadRequest());
+        perform(post(path), host, Map.of("latitude", latitude, "longitude", 181)).andExpect(status().isBadRequest());
+        perform(post(path), host, Map.of("latitude", latitude)).andExpect(status().isBadRequest());
+        perform(post(path), host, Map.of()).andExpect(status().isBadRequest());
+        // validation 오류 후 정상 출발 가능
+        depart(appointment, host).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("경로 조회 실패 시에도 출발 상태는 저장되고 예상 시간 필드는 null이다")
+    void departWithoutAvailableRoute() throws Exception {
+        Member host = createMember("태양");
+        CreatedAppointment appointment = confirmedAppointment(host);
+        when(kakaoMobilityApiClient.getCarRoute(anyDouble(), anyDouble(), anyDouble(), anyDouble()))
+                .thenReturn(Optional.empty());
+        perform(post(appointmentPath(appointment) + "/travel/departure"), host,
+                Map.of("latitude", latitude, "longitude", longitude))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.durationMinutes").isEmpty())
+                .andExpect(jsonPath("$.data.estimatedArrivalTime").isEmpty())
+                .andExpect(jsonPath("$.data.calculatedAt").isEmpty());
+        depart(appointment, host).andExpect(status().isConflict());
     }
 
     @Test

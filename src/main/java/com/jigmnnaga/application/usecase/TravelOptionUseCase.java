@@ -2,10 +2,12 @@
 package com.jigmnnaga.application.usecase;
 
 import com.jigmnnaga.application.dto.request.DepartureLocationRegisterRequest;
+import com.jigmnnaga.application.dto.request.DepartureRequest;
 import com.jigmnnaga.application.dto.request.TransitRouteRequest;
 import com.jigmnnaga.application.dto.request.TravelModeSelectRequest;
 import com.jigmnnaga.application.dto.response.DepartureBroadcastResponse;
 import com.jigmnnaga.application.dto.response.DepartureLocationResponse;
+import com.jigmnnaga.application.dto.response.DepartureResponse;
 import com.jigmnnaga.application.dto.response.TransitRouteResponse;
 import com.jigmnnaga.application.dto.response.TravelOptionsResponse;
 import com.jigmnnaga.application.dto.response.TravelOptionsResponse.TravelOptionResponse;
@@ -27,6 +29,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.OptionalInt;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -54,6 +57,7 @@ public class TravelOptionUseCase {
     private final AppointmentEventPublisher appointmentEventPublisher;
     private final AppointmentEventFactory appointmentEventFactory;
     private final SimpMessagingTemplate messagingTemplate;
+    private final EtaCalculateUseCase etaCalculateUseCase;
 
     @Transactional(readOnly = true)
     public TravelOptionsResponse getTravelOptions(Long memberId, Long appointmentId, double latitude, double longitude) {
@@ -119,7 +123,7 @@ public class TravelOptionUseCase {
     }
 
     @Transactional
-    public void depart(Long memberId, Long appointmentId) {
+    public DepartureResponse depart(Long memberId, Long appointmentId, DepartureRequest request) {
         AppointmentParticipant me = getTravelableParticipant(memberId, appointmentId);
         LocalDateTime departedAt = LocalDateTime.now(TimeZones.SEOUL);
         AttendanceStatus attendanceBeforeDeparture = me.getAttendanceStatus();
@@ -145,6 +149,34 @@ public class TravelOptionUseCase {
                         new DepartureBroadcastResponse(memberId, departedAt));
             }
         });
+
+        // 기존 앱(body 없음)은 기존 응답과 동일하게 data:null을 반환한다.
+        if (request == null) {
+            return null;
+        }
+        return calculateDepartureResponse(me, memberId, appointmentId, request, departedAt);
+    }
+
+    private DepartureResponse calculateDepartureResponse(AppointmentParticipant participant, Long memberId,
+                                                          Long appointmentId, DepartureRequest request,
+                                                          LocalDateTime calculatedAt) {
+        // 실제 출발 좌표는 등록 출발 위치/선택 소요시간을 덮어쓰지 않는다.
+        // 실시간 위치 공유, ETA 캐시/알림 발행과 별도로 최초 HTTP 응답만 계산한다.
+        try {
+            OptionalInt duration = etaCalculateUseCase.calculateDurationMinutes(
+                    request.latitude().doubleValue(), request.longitude().doubleValue(),
+                    participant.getTravelMode(), participant.getAppointment());
+            if (duration.isPresent() && duration.getAsInt() >= 0) {
+                int minutes = duration.getAsInt();
+                return new DepartureResponse(minutes, calculatedAt.plusMinutes(minutes), calculatedAt);
+            }
+            log.warn("출발 ETA 계산 불가 memberId={} appointmentId={}", memberId, appointmentId);
+        } catch (RuntimeException e) {
+            // 경로 제공자 장애로 이미 유효한 출발 상태 전이를 실패시키지 않는다.
+            log.warn("출발 ETA 계산 실패 memberId={} appointmentId={} errorType={}",
+                    memberId, appointmentId, e.getClass().getSimpleName());
+        }
+        return new DepartureResponse(null, null, null);
     }
 
     @Transactional

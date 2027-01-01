@@ -102,7 +102,8 @@ public class EtaCalculateUseCase {
         }
     }
 
-    private OptionalInt calculateDurationMinutes(double latitude, double longitude,
+    // 출발 응답과 실시간 ETA가 같은 경로 선택 및 분 단위 올림 기준을 사용한다.
+    OptionalInt calculateDurationMinutes(double latitude, double longitude,
                                                   TravelMode travelMode, Appointment appointment) {
         // null이면 TAXI 기본 사용 (가장 안정적으로 경로 제공)
         TravelMode mode = travelMode != null ? travelMode : TravelMode.TAXI;

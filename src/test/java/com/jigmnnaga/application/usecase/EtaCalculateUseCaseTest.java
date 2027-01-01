@@ -302,6 +302,28 @@ class EtaCalculateUseCaseTest {
                 anyDouble(), anyDouble(), anyDouble(), anyDouble());
     }
 
+    @Test
+    @DisplayName("재계산 시간이 늘어나면 서버가 계산한 남은 시간과 ETA를 그대로 전송한다")
+    void broadcastsIncreasedEtaOnRecalculation() {
+        Appointment appointment = mockAppointment(127.0, 37.5);
+        when(etaCache.tryAcquireCalculation(100L, 1L)).thenReturn(true);
+        when(etaCache.putIfNewer(anyLong(), anyLong(), any(), anyInt(), any())).thenReturn(true);
+        when(kakaoMobilityApiClient.getCarRoute(anyDouble(), anyDouble(), anyDouble(), anyDouble()))
+                .thenReturn(Optional.of(taxiRoute(180)), Optional.of(taxiRoute(300)));
+        LocalDateTime first = LocalDateTime.of(2026, 12, 28, 16, 0);
+        LocalDateTime second = first.plusSeconds(30);
+
+        useCase.calculateAndBroadcast(1L, 100L, 37.49, 127.02, TravelMode.TAXI, appointment, first);
+        useCase.calculateAndBroadcast(1L, 100L, 37.49, 127.02, TravelMode.TAXI, appointment, second);
+
+        ArgumentCaptor<EtaBroadcastResponse> captor = ArgumentCaptor.forClass(EtaBroadcastResponse.class);
+        verify(messagingTemplate, org.mockito.Mockito.times(2))
+                .convertAndSend(eq("/sub/appointments/100/eta"), captor.capture());
+        assertThat(captor.getAllValues()).containsExactly(
+                new EtaBroadcastResponse(1L, first.plusMinutes(3), 3, first, null, null),
+                new EtaBroadcastResponse(1L, second.plusMinutes(5), 5, second, null, null));
+    }
+
     // ── 헬퍼 메서드 ─────────────────────────────────────────────────────────
 
     private Appointment mockAppointment(double longitude, double latitude) {

@@ -98,10 +98,10 @@ public class EtaCalculateUseCase {
                     memberId, eta, minutes, now, expectedLatenessMinutes, isExpectedLate);
             messagingTemplate.convertAndSend(topic, response);
             // convertAndSend 성공 후 실제 발행한 값 기록 (클라이언트 수신 성공을 의미하지는 않음)
-            log.info("ETA 갱신/전송 완료 memberId={} appointmentId={} topic={} travelMode={} calculatedAt={} remainingMinutes={} estimatedArrivalTime={} expectedLatenessMinutes={} expectedLate={}",
-                    response.memberId(), appointmentId, topic, travelMode == null ? TravelMode.TAXI : travelMode,
-                    response.calculatedAt(), response.remainingMinutes(), response.estimatedArrivalTime(),
-                    response.expectedLatenessMinutes(), response.isExpectedLate());
+            log.info("ETA 갱신 memberId={} appointmentId={} travelMode={} remainingMinutes={} expectedLate={} topic={} calculatedAt={} estimatedArrivalTime={} expectedLatenessMinutes={} sendStatus=PUBLISHED",
+                    response.memberId(), appointmentId, travelMode == null ? TravelMode.TAXI : travelMode,
+                    response.remainingMinutes(), response.isExpectedLate(), topic, response.calculatedAt(),
+                    response.estimatedArrivalTime(), response.expectedLatenessMinutes());
         } catch (Exception e) {
             log.warn("ETA 계산 또는 전송 중 오류 발생 memberId={} appointmentId={} calculatedAt={} errorType={}",
                     memberId, appointmentId, now, e.getClass().getSimpleName());

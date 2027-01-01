@@ -1,8 +1,10 @@
 package com.jigmnnaga.presentation;
 
 import com.jigmnnaga.application.dto.request.DepartureLocationRegisterRequest;
+import com.jigmnnaga.application.dto.request.DepartureRequest;
 import com.jigmnnaga.application.dto.request.TravelModeSelectRequest;
 import com.jigmnnaga.application.dto.response.DepartureLocationResponse;
+import com.jigmnnaga.application.dto.response.DepartureResponse;
 import com.jigmnnaga.application.dto.response.TravelOptionsResponse;
 import com.jigmnnaga.application.usecase.ManualArrivalUseCase;
 import com.jigmnnaga.application.usecase.TravelOptionUseCase;
@@ -71,14 +73,15 @@ public class TravelController {
         return CommonResponse.success(ResponseMessage.TRAVEL_MODE_SELECT_SUCCESS);
     }
 
-    @Operation(summary = "출발하기", description = "확정된 약속의 참여자가 출발 상태를 DEPARTED로 변경합니다. 이미 출발했거나 도착한 경우에는 변경할 수 없습니다.")
+    @Operation(summary = "출발하기", description = "확정된 약속의 참여자가 출발 상태를 DEPARTED로 변경합니다. 이미 출발했거나 도착한 경우에는 변경할 수 없습니다. 현재 좌표를 함께 보내면 선택한 이동수단(미선택 시 택시)의 서버 예상 소요 시간과 도착 예정 시각을 반환합니다. body가 없으면 기존대로 data는 null이며, 경로 조회 실패 시에도 출발은 성공하고 응답의 ETA 필드는 null입니다.")
     @PostMapping("/departure")
-    public CommonResponse<Void> depart(
+    public CommonResponse<DepartureResponse> depart(
             @Parameter(hidden = true) @LoginMember Long memberId,
-            @PathVariable Long appointmentId
+            @PathVariable Long appointmentId,
+            @RequestBody(required = false) @Valid DepartureRequest request
     ) {
-        travelOptionUseCase.depart(memberId, appointmentId);
-        return CommonResponse.success(ResponseMessage.DEPARTURE_SUCCESS);
+        DepartureResponse response = travelOptionUseCase.depart(memberId, appointmentId, request);
+        return CommonResponse.success(ResponseMessage.DEPARTURE_SUCCESS, response);
     }
 
     @Operation(summary = "도착하기", description = "확정된 약속의 참여자가 출발 상태를 ARRIVED로 변경합니다. 출발(DEPARTED) 상태에서만 도착 처리가 가능하며, 이미 도착한 경우 중복 처리됩니다.")
